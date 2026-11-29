@@ -4,7 +4,7 @@
 也支持把 **ASS / SSA / SRT / WebVTT / MicroDVD** 文本字幕重新渲染为 PGS；
 并支持在转换前**逐段预览、删除**不需要的字幕，例如字幕组信息、片头/片尾水印等。
 
-Windows 图形界面（中文 / English 可切换），单文件 exe，不需要安装 Python。当前版本 **v1.3.1**。支持 VobSub、ASS/SSA/SRT/VTT/MicroDVD 文本字幕，以及 PGS `.sup` 输入；可选 VSFilter 高级渲染。
+Windows 图形界面（中文 / English 可切换），单文件 exe，不需要安装 Python。当前版本 **v1.3.2**。支持 VobSub、ASS/SSA/SRT/VTT/MicroDVD 文本字幕，以及 PGS `.sup` 输入；可选 VSFilter 高级渲染。
 支持 Blu-ray 1080p SDR 与 UHD HDR 输出配置（1080p PGS + HDR 亮度预设，可选试验性 4K PGS）。
 支持把字幕文件直接拖进程序窗口，或拖到 exe 图标上打开。
 支持自动检查更新，发现新版本可直接下载并在退出后替换重启。

@@ -26,6 +26,7 @@ class DisplaySet:
     pds: bytes | None = None
     wds: bytes | None = None
     ods: dict[int, tuple[int, int, bytearray, bool]] = field(default_factory=dict)
+    object_data: dict[int, tuple[int, int, bytes, bool]] = field(default_factory=dict)
     video_w: int = 0
     video_h: int = 0
     fps_code: int = 0
@@ -78,13 +79,26 @@ def _read_sets(path: str) -> list[DisplaySet]:
     cur: DisplaySet | None = None
     palettes: dict[int, dict[int, tuple[int, int, int, int]]] = {}
     latest: dict[int, tuple[int, int, int, int]] = {}
+    object_cache: dict[int, tuple[int, int, bytearray, bool]] = {}
+
+    def finish(ds: DisplaySet | None) -> None:
+        if ds is None:
+            return
+        for obj in ds.objects:
+            data = object_cache.get(obj.obj_id)
+            if data is not None:
+                ds.object_data[obj.obj_id] = (data[0], data[1], bytes(data[2]), data[3])
+
     for s in segs:
         t = s['type']
         p = s['payload']
         if t == pgs.SEG_PCS:
+            finish(cur)
             w, h, fps, state, pal_id, objs = _parse_pcs(p)
-            if state != 0:
-                # epoch/acquisition point: previous objects/palettes may be released
+            if state in (1, 2):
+                # acquisition point / epoch start: previous objects and palettes
+                # may be released.  Epoch continue (3) must retain them.
+                object_cache.clear()
                 palettes.clear()
                 latest.clear()
             palette = palettes.get(pal_id) or latest
@@ -120,11 +134,15 @@ def _read_sets(path: str) -> list[DisplaySet]:
                 w = _be16(p, 7)
                 h = _be16(p, 9)
                 data = bytearray(p[11:])
-                cur.ods[oid] = (w, h, data, bool(flags & 0x40))
-            elif oid in cur.ods:
-                w, h, data, last = cur.ods[oid]
-                data += p[4:]
-                cur.ods[oid] = (w, h, data, bool(flags & 0x40) or last)
+                last = bool(flags & 0x40)
+                object_cache[oid] = (w, h, data, last)
+                cur.ods[oid] = (w, h, data, last)
+            else:
+                cached = object_cache.get(oid)
+                if cached is not None:
+                    cached[2].extend(p[4:])
+                    cur.ods[oid] = (cached[0], cached[1], cached[2], bool(flags & 0x40) or cached[3])
+    finish(cur)
     return sets
 
 
@@ -234,7 +252,7 @@ class SupSubtitle:
         palette = ds.palette or self._palette
         objs = []
         for obj in ds.objects:
-            data = ds.ods.get(obj.obj_id)
+            data = ds.object_data.get(obj.obj_id) or ds.ods.get(obj.obj_id)
             if data is None:
                 continue
             w, h, rle, _last = data

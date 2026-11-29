@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.3.2 (2026-11-29)
+
+- PGS composition-state parsing now uses the top two bits of the PCS state
+  byte. Object and palette caches are retained across Normal, Acquisition
+  Point and Epoch Continue display sets, and cleared only at Epoch Start
+  (following the FFmpeg/libse semantics). This improves streams whose later
+  display sets reference objects/palettes from earlier ones.
+- Object data is snapshotted per display set, so a later fragment update cannot
+  retroactively change an earlier subtitle.
+- Test scripts force UTF-8 stdout; the Windows GitHub Actions console no
+  longer fails on Chinese test output (PYTHONIOENCODING is also set in CI).
+
 ## v1.3.1 (2026-11-29)
 
 - PGS input now snapshots the active palette per display set, so palette-update
