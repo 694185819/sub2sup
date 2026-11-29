@@ -238,8 +238,6 @@ EN: dict[str, str] = {
     '高级渲染已取消': 'Advanced render cancelled',
     '渲染进度：{done}/{total}': 'Render progress: {done}/{total}',
     '打开 SUP 字幕…': 'Open SUP subtitle…',
-    'SUP 输入：可直接预览、删除、重新导出 PGS 字幕。':
-        'SUP input: preview, delete and re-export PGS subtitles directly.',
 }
 
 HELP_ZH = r"""字幕转 SUP 工具 使用说明

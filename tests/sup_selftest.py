@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import hashlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +28,13 @@ def main() -> int:
     items = [pgs.PgsItem(d.start, d.end, d.x, d.y, d.width, d.height,
                          d.rows, d.colors) for d in decoded]
     pgs.write_sup(items, str(out), sub.size[0], sub.size[1], 23.976)
+    # the generator path must produce exactly the same bytes
+    out2 = Path(tempfile.gettempdir()) / 'sub2sup-sup-roundtrip-stream.sup'
+    pgs.write_sup((item for item in items), str(out2), sub.size[0], sub.size[1],
+                  23.976, total=len(items))
+    h1 = hashlib.sha256(out.read_bytes()).hexdigest()
+    h2 = hashlib.sha256(out2.read_bytes()).hexdigest()
+    assert h1 == h2, 'streaming writer output differs'
     rep = pgs.inspect_sup(str(out), expected_canvas=sub.size,
                           expected_fps=pgs.fps_code_for(23.976))
     assert not rep['issues'], rep['issues']

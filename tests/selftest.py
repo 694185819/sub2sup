@@ -69,7 +69,6 @@ def verify(src: Path, limit: int = 0, track: int = 0) -> tuple[bool, str]:
     v = vobsub.VobSub(str(src))
     if track >= len(v.tracks):
         return False, f'轨道 {track} 不存在（共 {len(v.tracks)} 轨）'
-    entries = v.iter_entries(track)
     subs = []
     for i, sub in enumerate(v.decode_all(track)):
         if limit and i >= limit:

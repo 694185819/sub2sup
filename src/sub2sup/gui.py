@@ -1214,24 +1214,37 @@ class App:
                     else:
                         sx = canvas[0] / source[0]
                         sy = canvas[1] / source[1]
-                    pgs_items = []
-                    for n, i in enumerate(indices):
-                        if state['cancel'].is_set():
-                            q.put(('cancel',))
-                            return
-                        nxt = entries[i + 1].start if i + 1 < len(entries) else None
-                        sub = v.decode(entries[i], nxt)
-                        start_t = max(0, sub.start + offset * 90)
-                        end_t = max(start_t + 1, sub.end + offset * 90)
-                        item = pgs.PgsItem(start_t, end_t, sub.x, sub.y,
-                                           sub.width, sub.height, sub.rows, sub.colors)
-                        if (sx, sy) != (1.0, 1.0):
-                            item = pgs.scale_item(item, sx, sy)
-                        pgs_items.append(item)
-                        q.put(('decode', n + 1, len(indices)))
-                    stats = pgs.write_sup(pgs_items, str(out), canvas[0], canvas[1], fps,
-                                          progress=lambda a, b: q.put(('write', a, b)),
-                                          hdr_target_y=hdr_target)
+
+                    class ExportCancelled(Exception):
+                        pass
+
+                    def make_items():
+                        for n, i in enumerate(indices):
+                            if state['cancel'].is_set():
+                                raise ExportCancelled()
+                            nxt = entries[i + 1].start if i + 1 < len(entries) else None
+                            sub = v.decode(entries[i], nxt)
+                            start_t = max(0, sub.start + offset * 90)
+                            end_t = max(start_t + 1, sub.end + offset * 90)
+                            item = pgs.PgsItem(start_t, end_t, sub.x, sub.y,
+                                               sub.width, sub.height, sub.rows, sub.colors)
+                            if (sx, sy) != (1.0, 1.0):
+                                item = pgs.scale_item(item, sx, sy)
+                            yield item
+                            q.put(('decode', n + 1, len(indices)))
+
+                    try:
+                        stats = pgs.write_sup(
+                            make_items(), str(out), canvas[0], canvas[1], fps,
+                            progress=lambda a, b: q.put(('write', a, b)),
+                            hdr_target_y=hdr_target, total=len(indices))
+                    except ExportCancelled:
+                        try:
+                            out.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        q.put(('cancel',))
+                        return
                     try:
                         report = pgs.inspect_sup(str(out), expected_canvas=canvas,
                                                  expected_fps=fps_code,

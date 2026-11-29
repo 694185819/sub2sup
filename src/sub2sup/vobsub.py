@@ -439,7 +439,7 @@ class VobSub:
                 raise VobSubError(f'{filepos + p:#x} 处没有私有流 PES 头')
             pes_len = be16(block, p + 4)
             q = p + 6
-            flags1, flags2, hlen = block[q], block[q + 1], block[q + 2]
+            _flags1, flags2, hlen = block[q], block[q + 1], block[q + 2]
             q += 3
             pts = None
             if flags2 & 0x80 and q + 5 <= len(block):
@@ -461,7 +461,6 @@ class VobSub:
         try:
             it = self._blocks(filepos)
             first, pts = next(it)
-            substream = None
             if expected_substream is not None:
                 # substream id byte was already stripped: recover it by re-reading
                 pass
@@ -501,7 +500,7 @@ class VobSub:
                     break
                 pes_len = be16(block, p + 4)
                 q = p + 6
-                flags1, flags2, hlen = block[q], block[q + 1], block[q + 2]
+                _flags1, flags2, hlen = block[q], block[q + 1], block[q + 2]
                 q += 3
                 pts = None
                 if flags2 & 0x80:
@@ -527,7 +526,7 @@ class VobSub:
                         break
                     plen = be16(more, pp + 4)
                     qq = pp + 6
-                    fl1, fl2, hl = more[qq], more[qq + 1], more[qq + 2]
+                    _fl1, _fl2, hl = more[qq], more[qq + 1], more[qq + 2]
                     qq += 3 + hl
                     pl = more[qq:min(BLOCK, pp + 6 + plen)]
                     if pl and 0x20 <= pl[0] <= 0x3F:

@@ -8,7 +8,6 @@ Run from source:
 from __future__ import annotations
 
 import argparse
-import sys
 import time
 from pathlib import Path
 
@@ -145,38 +144,42 @@ def main(argv: list[str] | None = None) -> int:
     out = args.out or str(Path(args.input).with_suffix('.sup'))
 
     t0 = time.time()
-    items: list[pgs.PgsItem] = []
     kept = 0
     last_pct = -1
-    for i, sub in enumerate(v.decode_all(track)):
-        if args.limit and i >= args.limit:
-            break
-        if i in drop:
-            continue
-        start = sub.start + args.offset_ms * 90
-        end = sub.end + args.offset_ms * 90
-        if start < 0:
-            start = 0
-        item = pgs.PgsItem(start, end, sub.x, sub.y, sub.width, sub.height,
-                           sub.rows, sub.colors)
-        if (sx, sy) != (1.0, 1.0):
-            item = pgs.scale_item(item, sx, sy)
-        items.append(item)
-        kept += 1
-        pct = int(kept * 100 / max(1, total - len(drop)))
-        if pct != last_pct:
-            last_pct = pct
-            print(f'\r解码 {kept}/{total - len(drop)} 段 ({pct}%)', end='', flush=True)
-        if args.dump:
-            d = Path(args.dump)
-            d.mkdir(parents=True, exist_ok=True)
-            tw, th, buf = render.thumb(sub.rows, sub.colors, 960, 240)
-            (d / f'{i:05d}.png').write_bytes(render.png_bytes(tw, th, buf))
+    expected = sum(1 for i in range(total)
+                   if i not in drop and (not args.limit or i < args.limit))
+
+    def make_items():
+        nonlocal kept, last_pct
+        for i, sub in enumerate(v.decode_all(track)):
+            if args.limit and i >= args.limit:
+                break
+            if i in drop:
+                continue
+            start = sub.start + args.offset_ms * 90
+            end = sub.end + args.offset_ms * 90
+            if start < 0:
+                start = 0
+            item = pgs.PgsItem(start, end, sub.x, sub.y, sub.width, sub.height,
+                               sub.rows, sub.colors)
+            if (sx, sy) != (1.0, 1.0):
+                item = pgs.scale_item(item, sx, sy)
+            if args.dump:
+                d = Path(args.dump)
+                d.mkdir(parents=True, exist_ok=True)
+                tw, th, buf = render.thumb(sub.rows, sub.colors, 960, 240)
+                (d / f'{i:05d}.png').write_bytes(render.png_bytes(tw, th, buf))
+            yield item
+            kept += 1
+            pct = int(kept * 100 / max(1, expected))
+            if pct != last_pct:
+                last_pct = pct
+                print(f'\r解码 {kept}/{expected} 段 ({pct}%)', end='', flush=True)
     print()
 
-    stats = pgs.write_sup(items, out, canvas[0], canvas[1], args.fps,
+    stats = pgs.write_sup(make_items(), out, canvas[0], canvas[1], args.fps,
                           progress=lambda a, b: print(f'\r写入 {a}/{b}', end='', flush=True) if a % 50 == 0 else None,
-                          hdr_target_y=hdr_target)
+                          hdr_target_y=hdr_target, total=expected)
     print(f'\r写入完成: {kept} 段, 清除显示集 {stats["clears"]} 个')
     print(f'输出: {out}  ({Path(out).stat().st_size / 1024:.1f} KiB)  用时 {time.time() - t0:.1f}s')
     if args.verify:

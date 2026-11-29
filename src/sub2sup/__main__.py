@@ -3,6 +3,10 @@ import sys
 
 def main() -> None:
     argv = sys.argv[1:]
+    if '--version' in argv or '-V' in argv:
+        from . import __version__
+        print(f'Sub2Sup {__version__}')
+        return
     if '--smoke' in argv:
         i = argv.index('--smoke')
         from . import gui

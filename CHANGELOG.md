@@ -1,0 +1,53 @@
+# Changelog
+
+## v1.3.1 (2026-11-29)
+
+- PGS input now snapshots the active palette per display set, so palette-update
+  animations use the palette that belongs to each frame.
+- Added PGS palette-id tracking; single-object PGS with palette index 255 is
+  composed through RGBA instead of producing an empty bitmap.
+- Fixed clipping of PGS objects that extend past the frame edge.
+- `write_sup` accepts generators and streams one item at a time (one-item
+  lookahead for clears); GUI/CLI exports no longer hold every 4K bitmap in RAM.
+- Fixed CLI decode progress when `--limit` is used.
+- Removed machine-specific external-tool paths; auto-detection scans
+  `<drive>:\ass-sup` and remembers manual paths.
+- VSFilter advanced render now requires a `*Mod*.dll` VSFilterMod build and
+  reports missing AviSynth/components clearly.
+- Fixed duplicate translation key, unused imports/variables; Ruff `F/B/E9`
+  clean; added `ruff.toml`, Windows GitHub Actions tests, `tests/run_all.py`,
+  this changelog and `--version`.
+
+## v1.3.0
+
+- PGS `.sup` input: preview, delete, re-export.
+- Optional VSFilter advanced renderer via easyavs2bdnxml + VSFilterMod +
+  AviSynth; handles drawings, move/t animation, rotation and karaoke.
+- `demo/demo.sup`, `tests/sup_selftest.py`, CLI `--vsrender`.
+
+## v1.2.1
+
+- SRT/VTT/MicroDVD automatic line wrapping.
+- ASS letter spacing, rectangular `\clip`/`\iclip`, `\blur`/`\be`.
+- `tests/text_selftest.py`.
+
+## v1.2.0
+
+- Text subtitle support: ASS/SSA/SRT/WebVTT/MicroDVD.
+- 4K native text rendering and HDR brightness presets.
+
+## v1.1.2
+
+- Automatic GitHub update check, download, replace-and-restart.
+
+## v1.1.1
+
+- Drag-and-drop files into the application window.
+
+## v1.1.0
+
+- UHD HDR profile, HDR brightness presets, experimental 4K PGS.
+
+## v1.0.x
+
+- VobSub `.idx/.sub` to PGS, preview/delete/export, bilingual UI.

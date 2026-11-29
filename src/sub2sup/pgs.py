@@ -17,6 +17,7 @@ entries.
 from __future__ import annotations
 
 import struct
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 SEG_PDS = 0x14
@@ -301,10 +302,21 @@ def fps_code_for(fps: float) -> int:
     return FPS_CODES[best]
 
 
-def write_sup(items: list[PgsItem], out_path: str, video_w: int, video_h: int,
+def write_sup(items: Iterable[PgsItem], out_path: str, video_w: int, video_h: int,
               fps: float = 23.976, progress=None,
-              hdr_target_y: int | None = None) -> dict:
+              hdr_target_y: int | None = None, total: int | None = None) -> dict:
+    """Write items to a .sup file.  ``items`` may be a generator.
+
+    A one-item lookahead is kept so an early clear display set can be emitted
+    before the next subtitle starts; this keeps peak memory bounded for 4K
+    text subtitles while retaining the exact output format.
+    """
     fps_code = fps_code_for(fps)
+    if total is None:
+        try:
+            total = len(items)  # type: ignore[arg-type]
+        except TypeError:
+            total = None
     comp = 0
     written = 0
     clear_count = 0
@@ -314,7 +326,10 @@ def write_sup(items: list[PgsItem], out_path: str, video_w: int, video_h: int,
                                         max(0, pts) & 0xFFFFFFFF))
             f.write(seg)
 
-        for k, item in enumerate(items):
+        it = iter(items)
+        item = next(it, None)
+        while item is not None:
+            nxt = next(it, None)
             start = max(0, item.start)
             end = max(start, item.end) if item.end > start else start + 1
             entries = build_palette(item.colors, video_h, hdr_target_y)
@@ -326,7 +341,7 @@ def write_sup(items: list[PgsItem], out_path: str, video_w: int, video_h: int,
             for seg in _split_segments(ds):
                 emit(seg, start)
             comp = (comp + 1) & 0xFFFF
-            next_start = items[k + 1].start if k + 1 < len(items) else None
+            next_start = nxt.start if nxt is not None else None
             if next_start is None or end < next_start:
                 clear = _pcs(video_w, video_h, fps_code, comp, 0x00, [])
                 clear += _wds([(0, item.x, item.y, item.w, item.h)])
@@ -337,7 +352,8 @@ def write_sup(items: list[PgsItem], out_path: str, video_w: int, video_h: int,
                 clear_count += 1
             written += 1
             if progress is not None:
-                progress(written, len(items))
+                progress(written, total if total else written)
+            item = nxt
     return {'items': written, 'clears': clear_count}
 
 
@@ -346,7 +362,6 @@ def _split_segments(blob: bytes) -> list[bytes]:
     out = []
     pos = 0
     while pos + 3 <= len(blob):
-        typ = blob[pos]
         ln = int.from_bytes(blob[pos + 1:pos + 3], 'big')
         total = 3 + ln
         if pos + total > len(blob):
@@ -359,7 +374,8 @@ def _split_segments(blob: bytes) -> list[bytes]:
 
 
 def scan_sup(path: str) -> list[dict]:
-    data = open(path, 'rb').read()
+    with open(path, 'rb') as f:
+        data = f.read()
     out: list[dict] = []
     pos = 0
     while pos + 13 <= len(data):
@@ -464,7 +480,7 @@ def inspect_sup(path: str, expected_canvas=None, expected_fps=None,
         issues.append(f'调色板峰值 Y={peak_y} > HDR 目标 {hdr_target_y}')
     if expected_canvas is not None:
         cw, ch = expected_canvas
-        for (x, y), (w, h) in zip(placements, obj_dims):
+        for (x, y), (w, h) in zip(placements, obj_dims, strict=False):
             if x + w > cw or y + h > ch:
                 issues.append(f'对象越界: ({x},{y}) {w}x{h} 超出 {cw}x{ch}')
                 break

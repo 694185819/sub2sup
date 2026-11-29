@@ -10,7 +10,6 @@ import html as _html
 import math
 import os
 import re
-import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -416,6 +415,13 @@ def _parse_style(fields: dict[str, str]) -> Style:
     )
 
 
+def _margin_int(fields: dict[str, str], name: str) -> int:
+    try:
+        return max(0, int(float(fields.get(name, 0) or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
 def parse_ass(text: str, path: Path | None = None) -> tuple[dict[str, Style], list[Event],
                                                               tuple[int, int], list[str]]:
     styles: dict[str, Style] = {'Default': Style()}
@@ -455,7 +461,7 @@ def parse_ass(text: str, path: Path | None = None) -> tuple[dict[str, Style], li
                 style_fmt = [x.strip() for x in line.split(':', 1)[1].split(',')]
             elif line.lower().startswith('style:') and style_fmt:
                 vals = _split_fields(line.split(':', 1)[1].strip(), len(style_fmt))
-                fields = dict(zip(style_fmt, vals))
+                fields = dict(zip(style_fmt, vals, strict=False))
                 st = _parse_style(fields)
                 styles[st.name] = st
             continue
@@ -464,7 +470,7 @@ def parse_ass(text: str, path: Path | None = None) -> tuple[dict[str, Style], li
                 event_fmt = [x.strip() for x in line.split(':', 1)[1].split(',')]
             elif line.lower().startswith('dialogue:') and event_fmt:
                 vals = _split_fields(line.split(':', 1)[1].strip(), len(event_fmt))
-                fields = dict(zip(event_fmt, vals))
+                fields = dict(zip(event_fmt, vals, strict=False))
                 try:
                     start = parse_ass_time(fields.get('Start', '0:00:00.00'))
                     end = parse_ass_time(fields.get('End', '0:00:00.00'))
@@ -476,17 +482,15 @@ def parse_ass(text: str, path: Path | None = None) -> tuple[dict[str, Style], li
                     layer = int(float(fields.get('Layer', 0) or 0))
                 except ValueError:
                     layer = 0
-                def mi(name: str) -> int:
-                    try:
-                        return max(0, int(float(fields.get(name, 0) or 0)))
-                    except ValueError:
-                        return 0
                 events.append(Event(
                     index=len(events), start=start, end=end,
                     style=fields.get('Style', 'Default') or 'Default',
                     text=fields.get('Text', '') or '',
-                    layer=layer, margin_l=mi('MarginL'), margin_r=mi('MarginR'),
-                    margin_v=mi('MarginV'), effect=fields.get('Effect', '') or '',
+                    layer=layer,
+                    margin_l=_margin_int(fields, 'MarginL'),
+                    margin_r=_margin_int(fields, 'MarginR'),
+                    margin_v=_margin_int(fields, 'MarginV'),
+                    effect=fields.get('Effect', '') or '',
                 ))
             continue
     if not declared_res:
@@ -952,74 +956,84 @@ class Renderer:
         except Exception:
             return len(run.text) * run.fontsize * 0.5
 
+    @staticmethod
+    def _same_run_style(a: Run, b: Run) -> bool:
+        return (a.fontname, a.fontsize, a.bold, a.italic, a.underline,
+                a.strikeout, a.primary, a.outline_color, a.shadow_color,
+                a.outline, a.shadow, a.spacing) == (
+                b.fontname, b.fontsize, b.bold, b.italic, b.underline,
+                b.strikeout, b.primary, b.outline_color, b.shadow_color,
+                b.outline, b.shadow, b.spacing)
+
+    def _append_wrap_token(self, current: list[Run], run: Run, text: str,
+                           font, sx: float, max_width: float,
+                           current_w: float) -> tuple[bool, float]:
+        if not text:
+            return True, 0.0
+        if text.isspace() and not current:
+            return True, 0.0
+        if current and self._same_run_style(current[-1], run):
+            last = current[-1]
+            old_w = self._run_width(last, font, sx)
+            merged = replace(last, text=last.text + text)
+            new_w = self._run_width(merged, font, sx)
+            add = new_w - old_w
+            if current and current_w + add > max_width:
+                return False, 0.0
+            current[-1] = merged
+            return True, add
+        tok = replace(run, text=text)
+        w = self._run_width(tok, font, sx)
+        if current and current_w + w > max_width:
+            return False, 0.0
+        current.append(tok)
+        return True, w
+
     def _wrap_lines(self, lines: list[list[Run]], max_width: float,
                     sx: float, sy: float) -> list[list[Run]]:
         """Wrap lines to the available width (CJK characters count singly)."""
         if max_width <= 0:
             return lines
-        token_re = re.compile(r'\s+|[A-Za-z0-9]+(?:[._\'’-][A-Za-z0-9]+)*|.', re.S)
+        token_re = re.compile(r'\s+|[A-Za-z0-9]+(?:[._\'’-][A-Za-z0-9]+)*|.', re.DOTALL)
         out: list[list[Run]] = []
-
-        def same_style(a: Run, b: Run) -> bool:
-            return (a.fontname, a.fontsize, a.bold, a.italic, a.underline,
-                    a.strikeout, a.primary, a.outline_color, a.shadow_color,
-                    a.outline, a.shadow, a.spacing) == (
-                    b.fontname, b.fontsize, b.bold, b.italic, b.underline,
-                    b.strikeout, b.primary, b.outline_color, b.shadow_color,
-                    b.outline, b.shadow, b.spacing)
-
         for line in lines:
             current: list[Run] = []
             current_w = 0.0
-
-            def flush() -> None:
-                nonlocal current, current_w
-                if current:
-                    out.append(current)
-                current = []
-                current_w = 0.0
-
-            def append_token(run: Run, text: str, font) -> bool:
-                nonlocal current_w
-                if not text:
-                    return True
-                if text.isspace() and not current:
-                    return True
-                if current and same_style(current[-1], run):
-                    last = current[-1]
-                    old_w = self._run_width(last, font, sx)
-                    merged = replace(last, text=last.text + text)
-                    new_w = self._run_width(merged, font, sx)
-                    if current and current_w + (new_w - old_w) > max_width:
-                        return False
-                    current[-1] = merged
-                    current_w += new_w - old_w
-                    return True
-                tok = replace(run, text=text)
-                w = self._run_width(tok, font, sx)
-                if current and current_w + w > max_width:
-                    return False
-                current.append(tok)
-                current_w += w
-                return True
-
             for run in line:
                 font, _fb, _fi = get_font(run.fontname, self._font_size(run, sy),
                                           run.bold, run.italic, self.warnings)
                 for token in token_re.findall(run.text):
                     if token.isspace() and not current:
                         continue
-                    if append_token(run, token, font):
+                    ok, add = self._append_wrap_token(
+                        current, run, token, font, sx, max_width, current_w)
+                    if ok:
+                        current_w += add
                         continue
-                    flush()
+                    if current:
+                        out.append(current)
+                        current = []
+                        current_w = 0.0
                     if token.isspace():
                         continue
-                    if not append_token(run, token, font):
-                        for ch in token:
-                            if not append_token(run, ch, font):
-                                flush()
-                                append_token(run, ch, font)
-            flush()
+                    ok, add = self._append_wrap_token(
+                        current, run, token, font, sx, max_width, current_w)
+                    if ok:
+                        current_w += add
+                        continue
+                    # a single token is wider than the line: split it by char
+                    for ch in token:
+                        ok, add = self._append_wrap_token(
+                            current, run, ch, font, sx, max_width, current_w)
+                        if ok:
+                            current_w += add
+                            continue
+                        if current:
+                            out.append(current)
+                        current = [replace(run, text=ch)]
+                        current_w = self._run_width(current[0], font, sx)
+            if current:
+                out.append(current)
         return [ln for ln in out if ln]
 
     def _measure(self, lines: list[list[Run]], sx: float, sy: float) -> list[LineLayout]:
@@ -1118,7 +1132,7 @@ class Renderer:
                 x_line = pad + (block_w - line.width) / 2.0
             else:
                 x_line = pad + block_w - line.width
-            for run, font, fake, w in zip(line.runs, line.fonts, line.fake_bold, line.widths):
+            for run, font, fake, w in zip(line.runs, line.fonts, line.fake_bold, line.widths, strict=True):
                 tx = x_line
                 self._draw_run(draw, run, font, fake, tx, base_y, sx, sy)
                 x_line += w
@@ -1157,10 +1171,10 @@ class Renderer:
         if parsed.clip_inverse:
             mask = Image.new('L', (w, h), 255)
             md = ImageDraw.Draw(mask)
-            l, t = max(0, left), max(0, top)
-            r, b = min(w, right), min(h, bottom)
-            if r > l and b > t:
-                md.rectangle((l, t, r - 1, b - 1), fill=0)
+            cl, ct = max(0, left), max(0, top)
+            cr, cb = min(w, right), min(h, bottom)
+            if cr > cl and cb > ct:
+                md.rectangle((cl, ct, cr - 1, cb - 1), fill=0)
             img.putalpha(ImageChops.multiply(img.getchannel('A'), mask))
             bbox = img.getbbox()
             if bbox is None:
@@ -1169,12 +1183,12 @@ class Renderer:
             x_out += bbox[0]
             y_out += bbox[1]
             return img, x_out, y_out
-        l, t = max(0, left), max(0, top)
-        r, b = min(w, right), min(h, bottom)
-        if r <= l or b <= t:
+        cl, ct = max(0, left), max(0, top)
+        cr, cb = min(w, right), min(h, bottom)
+        if cr <= cl or cb <= ct:
             return None
-        img = img.crop((l, t, r, b))
-        return img, x_out + l, y_out + t
+        img = img.crop((cl, ct, cr, cb))
+        return img, x_out + cl, y_out + ct
 
     def _draw_run(self, draw, run: Run, font, fake_bold: bool,
                   x: float, baseline: float, sx: float, sy: float) -> None:
@@ -1289,7 +1303,7 @@ def _build_units(events: list[Event], warnings: list[str]) -> list[RenderUnit]:
     times = sorted({e.start for e in events} | {e.end for e in events})
     units: list[RenderUnit] = []
     overlapped = False
-    for a, b in zip(times, times[1:]):
+    for a, b in zip(times, times[1:], strict=False):
         if b <= a:
             continue
         active = [e for e in events if e.start <= a and e.end >= b]

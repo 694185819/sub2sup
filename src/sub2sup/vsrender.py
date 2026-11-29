@@ -26,11 +26,16 @@ class VsRenderError(Exception):
     pass
 
 
-KNOWN_ROOTS = [
-    Path(r'I:\ass-sup'),
-    Path(r'D:\ass-sup'),
-    Path.home() / 'ass-sup',
-]
+def _tool_roots() -> list[Path]:
+    roots: list[Path] = [Path.home() / 'ass-sup']
+    for letter in 'CDEFGHIJKLMNOPQRSTUVWXYZ':
+        try:
+            p = Path(f'{letter}:/ass-sup')
+            if p.is_dir():
+                roots.append(p)
+        except OSError:
+            continue
+    return roots
 
 
 def _known_roots() -> list[Path]:
@@ -44,7 +49,7 @@ def _known_roots() -> list[Path]:
             except OSError:
                 pass
     roots.append(Path(sys.executable).resolve().parent)
-    for p in KNOWN_ROOTS:
+    for p in _tool_roots():
         try:
             p = p.resolve()
             if p.is_dir() and p not in roots:
@@ -167,16 +172,13 @@ def render_ass(ass_path: str | Path, out_sup: str | Path,
         raise VsRenderError('avs2bdnxml.exe 路径无效')
     if not vsfilter_p.is_file():
         raise VsRenderError('VSFilterMod.dll 路径无效')
-    try:
-        comp = detect_components()
-        if not comp.get('avisynth'):
-            raise VsRenderError('系统未检测到 AviSynth；请先安装 AviSynth 2.5/2.6+ 或 AviSynth+')
-    except VsRenderError:
-        raise
-    except Exception:
-        pass
+    if 'mod' not in vsfilter_p.name.lower():
+        raise VsRenderError('高级渲染需要 VSFilterMod.dll，不是普通的 VSFilter.dll')
+    comp = detect_components()
+    if not comp.get('avisynth'):
+        raise VsRenderError('系统未检测到 AviSynth；请先安装 AviSynth 2.5/2.6+ 或 AviSynth+')
     text, _enc = textsub._read_text(ass_path)
-    styles, events, play_res, warns = textsub.parse_ass(text, ass_path)
+    _styles, events, _play_res, _warns = textsub.parse_ass(text, ass_path)
     if not events:
         raise VsRenderError('ASS 中没有可渲染的 Dialogue 事件')
     end = max(e.end for e in events)
@@ -206,7 +208,6 @@ def render_ass(ass_path: str | Path, out_sup: str | Path,
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 creationflags=flags, bufsize=0)
         out_lines: list[str] = []
-        last = {'p': ''}
         prog_re = re.compile(r'Progress:\s*(\d+)/(\d+)')
 
         def reader() -> None:

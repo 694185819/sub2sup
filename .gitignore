@@ -4,6 +4,7 @@ dist/
 *.spec
 __pycache__/
 *.py[cod]
+.ruff_cache/
 
 # local media / subtitle samples (do not commit copyrighted material)
 *.idx

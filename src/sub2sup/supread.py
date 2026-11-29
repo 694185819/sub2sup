@@ -31,6 +31,7 @@ class DisplaySet:
     fps_code: int = 0
     palette_id: int = 0
     state: int = 0
+    palette: dict[int, tuple[int, int, int, int]] = field(default_factory=dict)
 
 
 def _be16(b: bytes, o: int = 0) -> int:
@@ -43,7 +44,7 @@ def _parse_pcs(payload: bytes) -> tuple[int, int, int, int, int, list[PObject]]:
     w = _be16(payload, 0)
     h = _be16(payload, 2)
     fps_code = payload[4]
-    state = payload[8]
+    state = payload[7] >> 6
     palette_id = payload[9]
     n = payload[10]
     objs: list[PObject] = []
@@ -75,19 +76,37 @@ def _read_sets(path: str) -> list[DisplaySet]:
     segs = pgs.scan_sup(path)
     sets: list[DisplaySet] = []
     cur: DisplaySet | None = None
+    palettes: dict[int, dict[int, tuple[int, int, int, int]]] = {}
+    latest: dict[int, tuple[int, int, int, int]] = {}
     for s in segs:
         t = s['type']
         p = s['payload']
         if t == pgs.SEG_PCS:
             w, h, fps, state, pal_id, objs = _parse_pcs(p)
+            if state != 0:
+                # epoch/acquisition point: previous objects/palettes may be released
+                palettes.clear()
+                latest.clear()
+            palette = palettes.get(pal_id) or latest
             cur = DisplaySet(pts=s['pts'], pcs=p, objects=objs,
                              video_w=w, video_h=h, fps_code=fps,
-                             palette_id=pal_id, state=state)
+                             palette_id=pal_id, state=state,
+                             palette=dict(palette))
             sets.append(cur)
         elif cur is None:
             continue
         elif t == pgs.SEG_PDS:
             cur.pds = p
+            entries = _parse_pds(p)
+            if entries:
+                pid = p[0] if p else cur.palette_id
+                merged = dict(palettes.get(pid, {}))
+                merged.update(entries)
+                palettes[pid] = merged
+                latest.clear()
+                latest.update(merged)
+                cur.palette = dict(merged)
+                cur.palette_id = pid
         elif t == pgs.SEG_WDS:
             cur.wds = p
         elif t == pgs.SEG_ODS:
@@ -187,10 +206,8 @@ class SupSubtitle:
         open_ds: DisplaySet | None = None
         ends: list[int] = []
         for ds in self._sets:
-            if ds.pds is not None:
-                pal = _parse_pds(ds.pds)
-                if pal:
-                    self._palette = pal
+            if ds.palette and not self._palette:
+                self._palette = ds.palette
             if not ds.objects:
                 if open_ds is not None:
                     ends.append(max(open_ds.pts + 1, ds.pts))
@@ -214,6 +231,7 @@ class SupSubtitle:
             e.index = i
 
     def _decode_display_set(self, ds: DisplaySet, index: int) -> vobsub.Subtitle | None:
+        palette = ds.palette or self._palette
         objs = []
         for obj in ds.objects:
             data = ds.ods.get(obj.obj_id)
@@ -229,36 +247,41 @@ class SupSubtitle:
             objs.append((obj, w, h, rows))
         if not objs:
             return None
+        single = objs[0]
         if len(objs) == 1:
-            obj, w, h, rows = objs[0]
-            colors = self._colors_for_rows(rows)
-            if not colors:
-                return None
-            return vobsub.Subtitle(index, ds.pts, ds.pts, obj.x, obj.y, w, h,
-                                   rows, colors, self._warnings_copy())
-        return self._compose_objects(objs, ds, index)
+            obj, w, h, rows = single
+            max_idx = max((max(row) for row in rows if row), default=0)
+            if max_idx <= 254:
+                colors = self._colors_for_rows(rows, palette)
+                if not colors:
+                    return None
+                return vobsub.Subtitle(index, ds.pts, ds.pts, obj.x, obj.y, w, h,
+                                       rows, colors, self._warnings_copy())
+        return self._compose_objects(objs, ds, index, palette)
 
     def _warnings_copy(self) -> list[str]:
         return list(self.warnings)
 
-    def _colors_for_rows(self, rows: list[bytearray]) -> list[tuple[int, int, int, int]]:
+    def _colors_for_rows(self, rows: list[bytearray],
+                         palette: dict[int, tuple[int, int, int, int]]) -> list[tuple[int, int, int, int]]:
         max_idx = 0
         for row in rows:
             if row:
                 max_idx = max(max_idx, max(row))
         if max_idx > 254:
             return []
-        pal = _palette_rgba(self._palette, self.size[1])
+        pal = _palette_rgba(palette, self.size[1])
         return [pal.get(i, (0, 0, 0, 0)) for i in range(max_idx + 1)]
 
-    def _compose_objects(self, objs, ds: DisplaySet, index: int):
+    def _compose_objects(self, objs, ds: DisplaySet, index: int,
+                         palette: dict[int, tuple[int, int, int, int]]):
         try:
             from PIL import Image
             from . import textsub
         except Exception:
             self.warnings.append('多对象 PGS 需要 Pillow 才能合成')
             return None
-        pal = _palette_rgba(self._palette, self.size[1])
+        pal = _palette_rgba(palette, self.size[1])
         pieces = []
         for obj, w, h, rows in objs:
             im = Image.new('RGBA', (w, h), (0, 0, 0, 0))
@@ -277,7 +300,20 @@ class SupSubtitle:
             return None
         canvas = Image.new('RGBA', (right - left, bottom - top), (0, 0, 0, 0))
         for im, x, y in pieces:
-            canvas.alpha_composite(im, (x - left, y - top))
+            dx, dy = x - left, y - top
+            src = im
+            if dx < 0:
+                src = src.crop((-dx, 0, src.width, src.height))
+                dx = 0
+            if dy < 0:
+                src = src.crop((0, -dy, src.width, src.height))
+                dy = 0
+            if dx + src.width > canvas.width:
+                src = src.crop((0, 0, canvas.width - dx, src.height))
+            if dy + src.height > canvas.height:
+                src = src.crop((0, 0, src.width, canvas.height - dy))
+            if src.width > 0 and src.height > 0:
+                canvas.alpha_composite(src, (dx, dy))
         rows, colors = textsub._quantize_image(canvas)
         if not rows or not colors:
             return None
