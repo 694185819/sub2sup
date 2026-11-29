@@ -12,6 +12,9 @@ import tempfile
 from pathlib import Path
 import sys
 
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from sub2sup import pgs, textsub  # noqa: E402
