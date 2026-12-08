@@ -5,7 +5,7 @@
 - Merge consecutive duplicate segments: select two or more adjacent rows and
   right-click → "Merge selected (keep first)". The start/end times are merged,
   the first bitmap is kept, and the rest are marked removed; Undo restores both
-  the timing and the removed rows. Toolbar button and `Ctrl+M` also work.
+  the timing and the removed rows. The Edit menu and `Ctrl+M` also work.
 - Export now uses the timing shown in the list for every segment, so merged
   time ranges are honoured even when the kept segment has no bitmap edit.
 - Added a visible "Check for updates" toolbar button. The update dialog now
