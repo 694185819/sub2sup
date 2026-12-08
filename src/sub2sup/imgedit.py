@@ -4,11 +4,12 @@ from __future__ import annotations
 import base64
 import io
 import tkinter as tk
+from dataclasses import dataclass
 from tkinter import messagebox, ttk
 
 from PIL import Image, ImageDraw
 
-from . import bitmapedit, i18n
+from . import bitmapedit, i18n, vobsub
 
 T = i18n.T
 
@@ -18,10 +19,25 @@ CHECK_B = (86, 86, 92, 255)
 SEL_COLOR = '#ff3b30'
 
 
-class ImageEditDialog(tk.Toplevel):
-    """Edit one bitmap: crop to a selection or erase a selection."""
+@dataclass
+class BatchItem:
+    """One selectable row in the batch image-edit panel."""
+    index: int
+    start: int
+    end: int
+    thumb: bytes
 
-    def __init__(self, parent, sub, existing=None, title='', on_save=None):
+
+class ImageEditDialog(tk.Toplevel):
+    """Edit one bitmap: crop to a selection or erase a selection.
+
+    When ``batch`` contains more than one item, a checklist of all selected
+    segments is shown and the batch buttons apply the same relative (or
+    absolute) operation to every checked image.
+    """
+
+    def __init__(self, parent, sub, existing=None, title='', on_save=None,
+                 batch=None, load_item=None, on_batch_save=None):
         super().__init__(parent)
         self.title(title or T('图像编辑'))
         self.configure(bg=BG)
@@ -30,6 +46,16 @@ class ImageEditDialog(tk.Toplevel):
         self._on_save = on_save
         self._sub = sub
         self._existing = existing
+        self._batch = batch or []
+        self._load_item = load_item
+        self._on_batch_save = on_batch_save
+        self._batch_vars: dict[int, tk.BooleanVar] = {}
+        self._batch_photos: list[tk.PhotoImage] = []
+        self._batch_count_label = None
+        self._batch_undo_btn = None
+        self._last_batch = None
+        self._batch_mode = None
+        self._ref_index = self._batch[0].index if self._batch else None
         self._zoom = 0.8
         self._sel: tuple[float, float, float, float] | None = None
         self._drag_anchor: tuple[float, float] | None = None
@@ -78,8 +104,17 @@ class ImageEditDialog(tk.Toplevel):
         ttk.Label(top, text=T('缩放：')).pack(side='right')
         ttk.Button(top, text=T('适应'), command=self.fit).pack(side='right', padx=(0, 6))
 
+        bottom = ttk.Frame(self, padding=(12, 0, 12, 12))
+        bottom.pack(fill='x', side='bottom')
+        ttk.Button(bottom, text=T('取消'), command=self._cancel).pack(side='right')
+        ttk.Button(bottom, text=T('确定'), command=self._ok).pack(side='right', padx=(0, 8))
+        self.status = ttk.Label(bottom, text='', style='Hint.TLabel')
+        self.status.pack(side='left')
+
         body = ttk.Frame(self, padding=(12, 0, 12, 8))
         body.pack(fill='both', expand=True)
+        if len(self._batch) > 1:
+            self._build_batch_panel(body)
         left = ttk.Frame(body)
         left.pack(side='left', fill='both', expand=True)
         self.canvas = tk.Canvas(left, bg='#222226', highlightthickness=1,
@@ -119,25 +154,235 @@ class ImageEditDialog(tk.Toplevel):
         self.btn_crop.pack(fill='x', pady=3)
         self.btn_erase = ttk.Button(side, text=T('擦除选区（变透明）'), command=self.erase)
         self.btn_erase.pack(fill='x', pady=3)
-        ttk.Button(side, text=T('全选'), command=self.select_all).pack(fill='x', pady=3)
+        ttk.Button(side, text=T('整图选区'), command=self.select_all).pack(fill='x', pady=3)
         ttk.Separator(side).pack(fill='x', pady=8)
         ttk.Button(side, text=T('撤销 (Ctrl+Z)'), command=self.undo).pack(fill='x', pady=3)
         ttk.Button(side, text=T('重置为原始图像'), command=self.reset).pack(fill='x', pady=3)
+        if len(self._batch) > 1:
+            self._build_batch_controls(side)
         self.info = ttk.Label(side, text='', style='Hint.TLabel', wraplength=220,
                               justify='left')
         self.info.pack(anchor='w', pady=(12, 0))
-        ttk.Label(side, text=T('提示：擦除适合去掉角落水印；裁剪适合只保留正文。'),
-                  style='Hint.TLabel', wraplength=220, justify='left').pack(
-            anchor='w', pady=(8, 0))
-
-        bottom = ttk.Frame(self, padding=(12, 0, 12, 12))
-        bottom.pack(fill='x')
-        ttk.Button(bottom, text=T('取消'), command=self._cancel).pack(side='right')
-        ttk.Button(bottom, text=T('确定'), command=self._ok).pack(side='right', padx=(0, 8))
-        self.status = ttk.Label(bottom, text='', style='Hint.TLabel')
-        self.status.pack(side='left')
+        if not self._batch:
+            ttk.Label(side, text=T('提示：擦除适合去掉角落水印；裁剪适合只保留正文。'),
+                      style='Hint.TLabel', wraplength=220, justify='left').pack(
+                anchor='w', pady=(8, 0))
 
         self.geometry(self._geometry(parent=self.master))
+
+    # ------------------------------------------------------------- batch UI
+    def _build_batch_panel(self, parent) -> None:
+        outer = tk.Frame(parent, highlightbackground='#d9534f', highlightthickness=1)
+        outer.pack(side='left', fill='y', padx=(0, 10))
+        head = ttk.Frame(outer, padding=(6, 5))
+        head.pack(fill='x')
+        ttk.Label(head, text=T('批量选择的图片'), style='Info.TLabel').pack(anchor='w')
+        self._batch_count_label = ttk.Label(head, text='', style='Hint.TLabel')
+        self._batch_count_label.pack(anchor='w')
+        wrap = ttk.Frame(outer, padding=(4, 0, 4, 4))
+        wrap.pack(fill='both', expand=True)
+        canvas = tk.Canvas(wrap, width=245, height=420, highlightthickness=0,
+                           background='#ffffff')
+        sb = ttk.Scrollbar(wrap, orient='vertical', command=canvas.yview)
+        canvas.configure(yscrollcommand=sb.set)
+        canvas.pack(side='left', fill='both', expand=True)
+        sb.pack(side='right', fill='y')
+        inner = ttk.Frame(canvas)
+        canvas.create_window((0, 0), window=inner, anchor='nw', width=238)
+
+        def scrollregion(_event=None):
+            canvas.configure(scrollregion=canvas.bbox('all'))
+
+        inner.bind('<Configure>', scrollregion)
+        for item in self._batch:
+            row = ttk.Frame(inner, padding=(2, 2))
+            row.pack(fill='x')
+            var = tk.BooleanVar(value=True)
+            self._batch_vars[item.index] = var
+            cb = ttk.Checkbutton(row, variable=var, command=self._update_batch_count)
+            cb.pack(side='left', anchor='n')
+            info = ttk.Frame(row)
+            info.pack(side='left', fill='x', expand=True)
+            try:
+                photo = tk.PhotoImage(data=base64.b64encode(item.thumb).decode('ascii'))
+                self._batch_photos.append(photo)
+                ttk.Label(info, image=photo).pack(anchor='w')
+            except tk.TclError:
+                pass
+            ttk.Label(info, text=f'#{item.index:04d}  '
+                                f'{vobsub.ticks_to_time(item.start)}–'
+                                f'{vobsub.ticks_to_time(item.end)}',
+                      style='Hint.TLabel').pack(anchor='w')
+        btns = ttk.Frame(outer, padding=(4, 0, 4, 4))
+        btns.pack(fill='x')
+        ttk.Button(btns, text=T('全选'), command=lambda: self._set_all_batch(True)).pack(
+            side='left', fill='x', expand=True)
+        ttk.Button(btns, text=T('全不选'), command=lambda: self._set_all_batch(False)).pack(
+            side='left', fill='x', expand=True, padx=(4, 0))
+        self._update_batch_count()
+
+    def _build_batch_controls(self, side) -> None:
+        lf = ttk.LabelFrame(side, text=T('批量操作'), padding=(4, 4))
+        lf.pack(fill='x', pady=(8, 0))
+        ttk.Label(lf, text=T('位置模式：'), style='Hint.TLabel').pack(anchor='w')
+        self.batch_mode = ttk.Combobox(
+            lf, state='readonly', width=20,
+            values=[T('图片内相对位置'), T('屏幕绝对位置')])
+        self.batch_mode.current(0)
+        self.batch_mode.pack(fill='x', pady=(2, 4))
+        ttk.Button(lf, text=T('批量裁剪到选区'), command=self.batch_crop).pack(
+            fill='x', pady=2)
+        ttk.Button(lf, text=T('批量擦除选区'), command=self.batch_erase).pack(
+            fill='x', pady=2)
+        ttk.Button(lf, text=T('批量恢复原图'), command=self.batch_reset).pack(
+            fill='x', pady=2)
+        self._batch_undo_btn = ttk.Button(lf, text=T('撤销上次批量'),
+                                          command=self.batch_undo, state='disabled')
+        self._batch_undo_btn.pack(fill='x', pady=2)
+        ttk.Label(lf, text=T('批量操作会应用到左侧勾选的图片。'),
+                  style='Hint.TLabel', wraplength=210, justify='left').pack(
+            anchor='w', pady=(3, 0))
+
+    def _set_all_batch(self, value: bool) -> None:
+        for var in self._batch_vars.values():
+            var.set(value)
+        self._update_batch_count()
+
+    def _checked_batch(self) -> list[int]:
+        return [i for i, var in self._batch_vars.items() if var.get()]
+
+    def _update_batch_count(self) -> None:
+        if self._batch_count_label is not None:
+            self._batch_count_label.configure(text=T('已勾选 {count} 段').format(
+                count=len(self._checked_batch())))
+
+    # ---------------------------------------------------------- batch actions
+    def _batch_rect_for(self, origin: tuple[int, int], size: tuple[int, int],
+                        sel: tuple[float, float, float, float] | None = None
+                        ) -> tuple[int, int, int, int] | None:
+        if sel is None:
+            sel = self._sel
+        if sel is None:
+            return None
+        x1, y1, x2, y2 = sel
+        absolute = (self.batch_mode is not None and
+                    self.batch_mode.get() == T('屏幕绝对位置'))
+        if absolute:
+            x1 += self._origin[0] - origin[0]
+            x2 += self._origin[0] - origin[0]
+            y1 += self._origin[1] - origin[1]
+            y2 += self._origin[1] - origin[1]
+        return bitmapedit.normalize_rect((x1, y1, x2, y2), *size)
+
+    def _apply_batch(self, kind: str) -> None:
+        if not self._batch or self._load_item is None or self._on_batch_save is None:
+            return
+        checked = self._checked_batch()
+        if not checked:
+            messagebox.showinfo(T('批量操作'), T('请先勾选要处理的图片'),
+                                parent=self)
+            return
+        if self._selected_rect() is None:
+            return
+        selection = self._sel
+        previous: dict[int, object] = {}
+        changes: dict[int, object] = {}
+        errors = 0
+        for index in checked:
+            source = self._load_item(index)
+            if source is None:
+                continue
+            previous[index] = source if isinstance(source, bitmapedit.BitmapEdit) else None
+            if index == getattr(self, '_ref_index', None):
+                img, origin = self._img, self._origin
+            else:
+                img, origin = bitmapedit.subtitle_image(source), (source.x, source.y)
+            local = self._batch_rect_for(origin, img.size, selection)
+            if local is None:
+                errors += 1
+                continue
+            try:
+                if kind == 'crop':
+                    img2, dx, dy = bitmapedit.crop_image(img, local)
+                    origin = (origin[0] + dx, origin[1] + dy)
+                else:
+                    img2 = bitmapedit.erase_image(img, local)
+                edit = bitmapedit.make_edit(source, img2, origin)
+            except ValueError:
+                errors += 1
+                continue
+            changes[index] = edit
+            if index == getattr(self, '_ref_index', None):
+                self._img = bitmapedit.subtitle_image(edit)
+                self._origin = (edit.x, edit.y)
+                self._sel = None
+                self._sync_changed()
+                self._draw()
+        if not changes:
+            messagebox.showwarning(T('批量操作'), T('没有可处理的图片'),
+                                   parent=self)
+            return
+        self._on_batch_save(changes)
+        self._last_batch = previous
+        if self._batch_undo_btn is not None:
+            self._batch_undo_btn.configure(state='normal')
+        if getattr(self, '_ref_index', None) in changes:
+            self._changed = False
+        msg = T('已批量处理 {count} 段').format(count=len(changes))
+        if errors:
+            msg += '，' + T('跳过 {count} 段').format(count=errors)
+        self.status.configure(text=msg)
+
+    def batch_crop(self) -> None:
+        self._apply_batch('crop')
+
+    def batch_erase(self) -> None:
+        self._apply_batch('erase')
+
+    def batch_reset(self) -> None:
+        if not self._batch or self._on_batch_save is None or self._load_item is None:
+            return
+        checked = self._checked_batch()
+        if not checked:
+            return
+        previous = {}
+        for index in checked:
+            source = self._load_item(index)
+            previous[index] = source if isinstance(source, bitmapedit.BitmapEdit) else None
+        if not messagebox.askyesno(T('批量操作'),
+                                   T('将所选 {count} 段恢复为原始图像？').format(
+                                       count=len(checked)), parent=self):
+            return
+        self._on_batch_save({i: None for i in checked})
+        self._last_batch = previous
+        if self._batch_undo_btn is not None:
+            self._batch_undo_btn.configure(state='normal')
+        if getattr(self, '_ref_index', None) in checked:
+            src = self._load_item(self._ref_index)
+            if src is not None:
+                self._img = bitmapedit.subtitle_image(src)
+                self._origin = (src.x, src.y)
+                self._sel = None
+                self._changed = False
+                self._draw()
+        self.status.configure(text=T('已恢复 {count} 段原图').format(count=len(checked)))
+
+    def batch_undo(self) -> None:
+        previous = self._last_batch
+        if not previous or self._on_batch_save is None:
+            return
+        self._on_batch_save(previous)
+        self._last_batch = None
+        if self._batch_undo_btn is not None:
+            self._batch_undo_btn.configure(state='disabled')
+        if getattr(self, '_ref_index', None) in previous and self._load_item is not None:
+            src = self._load_item(self._ref_index)
+            if src is not None:
+                self._img = bitmapedit.subtitle_image(src)
+                self._origin = (src.x, src.y)
+                self._sel = None
+                self._draw()
+        self.status.configure(text=T('已撤销上次批量操作'))
 
     @staticmethod
     def _geometry(parent) -> str:
@@ -146,8 +391,8 @@ class ImageEditDialog(tk.Toplevel):
             px, py = parent.winfo_rootx(), parent.winfo_rooty()
         except tk.TclError:
             pw, ph, px, py = 1280, 900, 100, 100
-        w = max(900, min(1480, int(pw * 0.88)))
-        h = max(640, min(980, int(ph * 0.92)))
+        w = max(900, min(1500, int(pw * 0.94)))
+        h = max(640, min(1000, int(ph * 0.97)))
         x = px + max(0, (pw - w) // 2)
         y = py + max(0, (ph - h) // 2)
         return f'{w}x{h}+{x}+{y}'

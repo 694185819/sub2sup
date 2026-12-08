@@ -295,6 +295,33 @@ EN: dict[str, str] = {
     '下载并更新': 'Download and update',
     '下载完成，正在安装并重启…': 'Download complete; installing and restarting…',
     '正在安装…': 'Installing…',
+    # batch image editing
+    '（{count} 段）': ' ({count} segments)',
+    '批量选择的图片': 'Batch selection',
+    '已勾选 {count} 段': '{count} checked',
+    '全不选': 'Check none',
+    '批量操作': 'Batch operation',
+    '位置模式：': 'Position mode: ',
+    '图片内相对位置': 'Same position in each image',
+    '屏幕绝对位置': 'Same absolute screen area',
+    '批量裁剪到选区': 'Batch crop to selection',
+    '批量擦除选区': 'Batch erase selection',
+    '批量恢复原图': 'Batch reset to original',
+    '撤销上次批量': 'Undo last batch',
+    '批量操作会应用到左侧勾选的图片。':
+        'Batch actions apply to the checked images on the left.',
+    '整图选区': 'Whole image',
+    '请先勾选要处理的图片': 'Check the images to process first',
+    '没有可处理的图片': 'No images could be processed',
+    '已批量处理 {count} 段': 'Batch processed {count} segment(s)',
+    '跳过 {count} 段': 'skipped {count}',
+    '将所选 {count} 段恢复为原始图像？':
+        'Reset the selected {count} segment(s) to their original images?',
+    '已恢复 {count} 段原图': 'Reset {count} segment(s) to original',
+    '已撤销上次批量操作': 'Undid the last batch operation',
+    '请先选择一个未删除的字幕段':
+        'Select a non-removed subtitle segment first',
+    '有 {count} 段处理失败': '{count} segment(s) failed',
 }
 
 HELP_ZH = r"""字幕转 SUP 工具 使用说明
@@ -318,6 +345,9 @@ HELP_ZH = r"""字幕转 SUP 工具 使用说明
   * 图像编辑：选中一段，点「编辑图像…」。拖动框选要保留的正文，点「裁剪到选区」；
     也可框选水印/署名后「擦除选区」使其透明。编辑保持字幕原屏幕位置，导出时生效；
     点「重置为原始图像」可取消该段编辑。
+  * 批量图像编辑：在列表多选多段后点「编辑图像…」，左侧会列出所选图片并默认勾选；
+    框选后点「批量裁剪到选区」或「批量擦除选区」，一次处理所有勾选图片。
+    「位置模式」可选“图片内相对位置”或“屏幕绝对位置”；支持「撤销上次批量」和「批量恢复原图」。
   * 合并重复句：选中连续的多段（Ctrl/Shift），右键 →「合并所选段（保留第一段）」；
     程序合并起止时间并保留第一段画面，其余段标记删除，可用「撤销」恢复。
 
@@ -407,6 +437,12 @@ HELP_EN = r"""Sub2Sup — Help
     You can also select a watermark/credit and click "Erase selection" to
     make it transparent. The on-screen position is preserved; edits are
     applied on export. "Reset to original" cancels the edit for that segment.
+  * Batch image editing: select multiple rows first, then click "Edit image…".
+    The left panel lists the selected images (all checked by default). Choose
+    "Batch crop to selection" or "Batch erase selection" to process every
+    checked image at once. "Position mode" can be relative within each image
+    or absolute screen coordinates; "Undo last batch" and "Batch reset to
+    original" are available.
   * Merge duplicate lines: select consecutive segments (Ctrl/Shift), then
     right-click → "Merge selected (keep first)". Start/end times are merged,
     the first image is kept and the rest are marked removed; "Undo" restores.

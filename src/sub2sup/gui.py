@@ -1031,56 +1031,94 @@ class App:
     def edit_current(self) -> None:
         if not self.loaded or not self.v:
             return
-        sel = self.tree.selection()
+        sel = sorted(int(i) for i in self.tree.selection())
         if not sel:
             messagebox.showinfo(T('编辑图像提示'), T('请先选择一个字幕段'), parent=self.root)
             return
-        if len(sel) > 1:
-            messagebox.showinfo(T('编辑图像提示'),
-                                T('请只选择一段进行图像编辑'), parent=self.root)
+        sel = [i for i in sel if not self.items[i].removed]
+        if not sel:
+            messagebox.showinfo(T('编辑图像提示'), T('请先选择一个未删除的字幕段'),
+                                parent=self.root)
             return
-        index = int(sel[0])
+        index = sel[0]
         try:
             entry = self.v.iter_entries(self.track)[index]
             sub = self.v.decode(entry, self._next_start(index))
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror(T('编辑图像提示'), str(exc), parent=self.root)
             return
+        batch = None
+        load_item = None
+        if len(sel) > 1:
+            batch = [imgedit.BatchItem(i, self.items[i].start, self.items[i].end,
+                                       self.items[i].thumb) for i in sel]
+
+            def load_item(i: int):
+                if i in self.edits:
+                    return self.edits[i]
+                try:
+                    e = self.v.iter_entries(self.track)[i]
+                    return self.v.decode(e, self._next_start(i))
+                except Exception:  # noqa: BLE001
+                    return None
+        title = f'{T("图像编辑")} #{index:04d}'
+        if batch:
+            title += T('（{count} 段）').format(count=len(batch))
         dlg = imgedit.ImageEditDialog(
-            self.root, sub, existing=self.edits.get(index),
-            title=f'{T("图像编辑")} #{index:04d}',
-            on_save=lambda edit: self._apply_edit(index, edit))
+            self.root, sub, existing=self.edits.get(index), title=title,
+            on_save=lambda edit: self._apply_edit(index, edit),
+            batch=batch, load_item=load_item,
+            on_batch_save=self._apply_batch_edits)
         self.edit_dialog = dlg
 
     def _apply_edit(self, index: int, edit) -> None:
-        info = self.items[index]
         try:
-            if edit is None:
-                entry = self.v.iter_entries(self.track)[index]
-                sub = self.v.decode(entry, self._next_start(index))
-                info.x, info.y = sub.x, sub.y
-                info.w, info.h = sub.width, sub.height
-                tw, th, buf = render.thumb(sub.rows, sub.colors, 236, 38)
-                self.edits.pop(index, None)
-            else:
-                self.edits[index] = edit
-                info.x, info.y = edit.x, edit.y
-                info.w, info.h = edit.width, edit.height
-                tw, th, buf = render.thumb(edit.rows, edit.colors, 236, 38)
-            info.thumb = render.png_bytes(tw, th, buf)
-            self.photos.pop(index, None)
-            image = None
-            if self.show_thumbs.get():
-                image = tk.PhotoImage(data=base64.b64encode(info.thumb).decode('ascii'))
-                self.photos[index] = image
-            if self.tree.exists(str(index)):
-                self.tree.item(str(index), values=self._row_values(info), image=image)
-            if self.current_index == index:
-                self._render_preview(index)
+            self._set_item_edit(index, edit)
             self._update_counts()
             self._update_buttons()
+            if self.current_index == index:
+                self._render_preview(index)
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror(T('编辑图像提示'), str(exc), parent=self.root)
+
+    def _set_item_edit(self, index: int, edit) -> None:
+        info = self.items[index]
+        if edit is None:
+            entry = self.v.iter_entries(self.track)[index]
+            sub = self.v.decode(entry, self._next_start(index))
+            info.x, info.y = sub.x, sub.y
+            info.w, info.h = sub.width, sub.height
+            tw, th, buf = render.thumb(sub.rows, sub.colors, 236, 38)
+            self.edits.pop(index, None)
+        else:
+            self.edits[index] = edit
+            info.x, info.y = edit.x, edit.y
+            info.w, info.h = edit.width, edit.height
+            tw, th, buf = render.thumb(edit.rows, edit.colors, 236, 38)
+        info.thumb = render.png_bytes(tw, th, buf)
+        self.photos.pop(index, None)
+        image = None
+        if self.show_thumbs.get():
+            image = tk.PhotoImage(data=base64.b64encode(info.thumb).decode('ascii'))
+            self.photos[index] = image
+        if self.tree.exists(str(index)):
+            self.tree.item(str(index), values=self._row_values(info), image=image)
+
+    def _apply_batch_edits(self, changes: dict) -> None:
+        errors = 0
+        for index, edit in changes.items():
+            try:
+                self._set_item_edit(index, edit)
+            except Exception:  # noqa: BLE001
+                errors += 1
+        self._update_counts()
+        self._update_buttons()
+        if self.current_index in changes:
+            self._render_preview(self.current_index)
+        if errors:
+            messagebox.showwarning(T('批量操作'),
+                                   T('有 {count} 段处理失败').format(count=errors),
+                                   parent=self.root)
 
     def _on_double(self, event) -> None:
         row = self.tree.identify_row(event.y)

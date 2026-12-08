@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.6.0 (2026-12-09)
+
+- Batch image editing: select multiple rows before opening "Edit image…".
+  The editor shows a checklist of the selected segments (with thumbnails and
+  times). Batch crop/erase applies the same operation to every checked image,
+  with relative-within-image or absolute-screen position modes. Includes
+  "Batch reset to original" and one-level "Undo last batch".
+- Batch panel and current image are independent: an image can be checked for
+  batching while the large preview remains the reference for the selection.
+- The existing single-segment crop/erase/undo/reset behaviour is unchanged.
+
 ## v1.5.0 (2026-12-09)
 
 - Merge consecutive duplicate segments: select two or more adjacent rows and

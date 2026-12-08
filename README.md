@@ -6,7 +6,7 @@
 并支持在转换前**按段删除**不想要的字幕，或对单段图片进行**裁切/擦除**，例如去掉字幕组信息、片头/片尾水印等。
 
 - 程序位置：`D:\Sub2Sup\dist\Sub2Sup.exe`（双击运行，无需安装 Python）
-- 当前版本：**v1.5.0**，支持中文 / English 界面实时切换（「视图 → 语言」或工具栏语言下拉框）
+- 当前版本：**v1.6.0**，支持中文 / English 界面实时切换（「视图 → 语言」或工具栏语言下拉框）
 - 支持 **VobSub 无损转换** 与 **文本字幕（ASS / SSA / SRT / VTT / MicroDVD）重新渲染**
 - 支持直接打开 **PGS `.sup`**，预览、按段删除、重新导出
 - 支持可选的 **VSFilter 高级渲染**：调用本机 easyavs2bdnxml + VSFilterMod + AviSynth，
@@ -16,7 +16,7 @@
 - 支持**自动检查更新**：发现新版本可查看说明、直接下载并自动安装/重启；工具栏有「在线更新」按钮
 - **只复制这一个 exe 就能用**：使用说明已内置在程序「帮助 → 使用说明」中（中英双语）；
   随附的 `使用说明.txt` / 本 README 是带封装 ISO 步骤的完整版，可选。
-- 界面截图：`docs/screenshot-zh.png`、`docs/screenshot-en.png`、`docs/screenshot-text.png`（文本字幕）
+- 界面截图：`docs/screenshot-zh.png`、`docs/screenshot-en.png`、`docs/screenshot-text.png`（文本字幕）、`docs/screenshot-batch.png`（批量图像编辑）
 - 演示字幕：`demo/demo.idx` + `demo/demo.sub`（自制的 4 段中英双语演示，无版权，可直接打开试用）；
   文本版 `demo/demo.ass`、`demo/demo.srt`，以及 VSFilter 生成的 `demo/demo.sup`
 - 示例成品：`D:\Sub2Sup\examples\魔女宅急便 繁日双语 已删除片头字幕组信息.sup`
@@ -32,6 +32,7 @@
 - 读取文本字幕 `.ass / .ssa / .srt / .vtt` 与 MicroDVD `.sub`，重新渲染为 PGS
 - 读取 PGS `.sup`，按段预览/删除/重新导出
 - **图像编辑**：对单段进行精确框选裁切，或擦除水印/字幕组信息；保持原屏幕位置，可撤销/重置
+- **批量图像编辑**：多选段后勾选图片，一次批量裁切/擦除，支持相对/绝对位置与批量撤销
 - **合并重复句**：多选连续段右键合并时间轴，保留第一段图像，可撤销
 - 可选调用本机 VSFilter 渲染复杂 ASS，再回到本程序编辑
 - 列表 + 大图预览：逐段查看字幕画面、时间、在原片中的位置
