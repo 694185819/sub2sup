@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.7.2 (2026-12-09)
+
+- Corrected the export button layout from side-by-side to a vertical stack:
+  "导出设置…" on top and "导出为 SUP…" below, using a compact half-height
+  style so the pair stays close to the original toolbar footprint.
+- The "每次设置" switch remains beside the stacked pair.
+
 ## v1.7.1 (2026-12-09)
 
 - Split the export toolbar button into two equal-width buttons:

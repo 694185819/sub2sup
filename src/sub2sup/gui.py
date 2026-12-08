@@ -226,6 +226,8 @@ class App:
                         background=BG)
         style.configure('Info.TLabel', font=FONT, background=BG)
         style.configure('Tree.TButton', font=FONT, padding=(6, 3))
+        style.configure('ExportHalf.TButton', font=('Microsoft YaHei UI', 7, 'bold'),
+                        padding=(6, 0))
 
     def _build_ui(self) -> None:
         self._update_title()
@@ -289,17 +291,22 @@ class App:
         bar.pack(fill='x')
         self.btn_open = ttk.Button(bar, text='打开字幕文件…', command=self.open_dialog)
         self.btn_open.pack(side='left')
-        self.btn_export_settings = ttk.Button(bar, text='导出设置…', width=10,
-                                              command=self.export_dialog,
-                                              state='disabled')
-        self.btn_export_settings.pack(side='left', padx=(8, 0))
-        self.btn_export = ttk.Button(bar, text='导出为 SUP…', width=10,
-                                     command=self.export_action, state='disabled')
-        self.btn_export.pack(side='left', padx=(2, 0))
+        self.export_pair = ttk.Frame(bar)
+        self.export_pair.pack(side='left', padx=(8, 0))
+        self.btn_export_settings = ttk.Button(
+            self.export_pair, text='导出设置…', width=10,
+            style='ExportHalf.TButton', command=self.export_dialog,
+            state='disabled')
+        self.btn_export_settings.pack(fill='x')
+        self.btn_export = ttk.Button(
+            self.export_pair, text='导出为 SUP…', width=10,
+            style='ExportHalf.TButton', command=self.export_action,
+            state='disabled')
+        self.btn_export.pack(fill='x')
         self.export_mode = ttk.Checkbutton(
             bar, text=T('每次设置'), variable=self.export_mode_var,
             command=self._save_export_mode_pref)
-        self.export_mode.pack(side='left', padx=(6, 0))
+        self.export_mode.pack(side='left', padx=(8, 0))
         ttk.Separator(bar, orient='vertical').pack(side='left', fill='y', padx=12)
         self.btn_del = ttk.Button(bar, text='删除所选', command=self.delete_selected,
                                   state='disabled')
