@@ -21,7 +21,7 @@ jobs:
           python -m ruff check src tests
           python -m compileall -q src tests
       - name: Homepage version check
-        run: python tests/readme_version.py
+        run: python .github/scripts/readme_version_check.py
       - name: VobSub / text / PGS tests
         run: python tests/run_all.py
       - name: Version command
