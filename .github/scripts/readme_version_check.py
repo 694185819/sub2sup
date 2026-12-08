@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 version = re.search(
     r"__version__ = '([^']+)'",
     (ROOT / 'src' / 'sub2sup' / '__init__.py').read_text(encoding='utf-8'),
