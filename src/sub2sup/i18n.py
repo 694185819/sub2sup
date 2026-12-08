@@ -322,6 +322,27 @@ EN: dict[str, str] = {
     '请先选择一个未删除的字幕段':
         'Select a non-removed subtitle segment first',
     '有 {count} 段处理失败': '{count} segment(s) failed',
+    # log / quick export
+    '操作日志': 'Activity log',
+    '就绪': 'Ready',
+    '已加载 {count} 段：{name}': 'Loaded {count} segment(s): {name}',
+    '打开失败：{error}': 'Open failed: {error}',
+    '删除 {count} 段': 'Removed {count} segment(s)',
+    '恢复 {count} 段': 'Restored {count} segment(s)',
+    '撤销操作': 'Undo',
+    '合并 {count} 段为 #{keep:04d}：{start} → {end}':
+        'Merged {count} segment(s) into #{keep:04d}: {start} → {end}',
+    '编辑图像 #{index:04d}': 'Edited image #{index:04d}',
+    '批量编辑 {count} 段': 'Batch edited {count} segment(s)',
+    '导出设置…': 'Export settings…',
+    '导出后打开输出文件夹': 'Open output folder after export',
+    '导出中：{name}': 'Exporting: {name}',
+    '开始导出：{path}': 'Export started: {path}',
+    '导出完成：{name}（{count} 段，{size:.2f} MB）':
+        'Export complete: {name} ({count} segment(s), {size:.2f} MB)',
+    '导出失败：{error}': 'Export failed: {error}',
+    '，峰值 Y {y}': ', peak Y {y}',
+    '；校验问题：{issues}': '; check issues: {issues}',
 }
 
 HELP_ZH = r"""字幕转 SUP 工具 使用说明
@@ -340,8 +361,9 @@ HELP_ZH = r"""字幕转 SUP 工具 使用说明
     中的实际位置预览；点「细节 1:1」可放大看字幕本身。
   * 找字幕组信息：把「筛选」设为「仅顶部」或「仅整屏」，通常片头/片尾的组信息
     就在这类位置。
-  * 选中一段或多段（Ctrl/Shift 多选），点「删除所选」（或按空格/Delete/双击）。
-    删除只是标记，不改原文件；可随时「恢复所选」「撤销」或「全部恢复」。
+  * 选中一段或多段：在列表按住左键上下拖动即可连续多选，也支持 Ctrl/Shift 多选；
+    点「删除所选」（或按空格/Delete/双击）。删除只是标记，不改原文件；
+    可随时「恢复所选」「撤销」或「全部恢复」。
   * 图像编辑：选中一段，点「编辑图像…」。拖动框选要保留的正文，点「裁剪到选区」；
     也可框选水印/署名后「擦除选区」使其透明。编辑保持字幕原屏幕位置，导出时生效；
     点「重置为原始图像」可取消该段编辑。
@@ -352,14 +374,17 @@ HELP_ZH = r"""字幕转 SUP 工具 使用说明
     程序合并起止时间并保留第一段画面，其余段标记删除，可用「撤销」恢复。
 
 三、导出 SUP
-  1. 点「导出为 SUP…」，确认输出文件名。  2. 画布尺寸：.idx 文件会自动使用其标注的尺寸；单独 .sub 需自行确认。
-  3. 帧率代码默认 23.976（常见 Blu-ray 电影）；如原片是 24/25/29.97 等请选择对应值。
-  4. 点「开始导出」。导出后程序会自动做结构自检。
+  1. 点「导出为 SUP…」会直接使用默认/上次设置导出，不再弹设置窗口；输出名默认与源文件
+     同目录，若已存在会自动加 _1、_2。
+  2. 需要改输出规格（UHD/4K、帧率、HDR、偏移）时，用「文件 → 导出设置…」。
+  3. 导出进度显示在底部；右下角「操作日志」会记录加载、删除、编辑、合并和每次导出。
+  4. 「文件 → 导出后打开输出文件夹」可让导出完成后自动打开所在文件夹。
   5. 得到的 .sup 可直接交给 tsMuxeR / mkvmerge 封装进原盘 ISO。
 
 四、快捷键
-  Ctrl+O 打开    Ctrl+E 导出    Ctrl+Z 撤销    Ctrl+G 跳转时间
-  Ctrl+M 合并所选    Space 删除/恢复当前段    E 编辑图像    PgUp/PgDn 上下翻 10 段
+  Ctrl+O 打开    Ctrl+E 一键导出    Ctrl+Shift+E 导出设置    Ctrl+Z 撤销
+  Ctrl+G 跳转时间    Ctrl+M 合并所选    Space 删除/恢复当前段
+  E 编辑图像    PgUp/PgDn 上下翻 10 段    列表内按住左键拖动可连续多选
 
 五、关于“无损”
   * 位图：按原 2-bit 调色板索引 1:1 重编码为 PGS RLE，不重新渲染、不缩放。
@@ -428,7 +453,8 @@ HELP_EN = r"""Sub2Sup — Help
     (Top / Middle / Bottom / Full). Select a segment to preview it on a black
     1920×1080 frame; click "Zoom 1:1" to inspect the graphic itself.
   * To find fansub credits, set the filter to "Top only" or "Full-screen only".
-  * Select one or more segments (Ctrl/Shift), then click "Remove selected"
+  * Select one or more segments: drag vertically with the left mouse button
+    for consecutive selection (Ctrl/Shift also work), then click "Remove selected"
     (or press Space / Delete / double-click). Removal is only a mark; the
     source file is never modified. Use "Restore selected", "Undo" or
     "Restore all" at any time.
@@ -448,17 +474,21 @@ HELP_EN = r"""Sub2Sup — Help
     the first image is kept and the rest are marked removed; "Undo" restores.
 
 3. Export SUP
-  1. Click "Export to SUP…" and confirm the output file name.
-  2. Canvas size: .idx files provide it; for a lone .sub please confirm it.
-  3. Frame-rate code defaults to 23.976 (common for Blu-ray movies). Choose
-     24 / 25 / 29.97 / etc. if your source uses another rate.
-  4. Click "Start export". A structure check runs automatically afterwards.
+  1. Click "Export to SUP…" to export directly with the default/last settings;
+     no setup dialog appears. The output goes next to the source file, and an
+     existing name is suffixed with _1, _2.
+  2. Use "File → Export settings…" to change UHD/4K, frame rate, HDR or offset.
+  3. Progress is shown in the status bar; the "Activity log" at the bottom
+     right records loading, removals, edits, merges and every export.
+  4. "File → Open output folder after export" opens the folder automatically
+     when done.
   5. The resulting .sup can be muxed into a Blu-ray ISO with tsMuxeR or
      mkvmerge.
 
 4. Shortcuts
-  Ctrl+O open    Ctrl+E export    Ctrl+Z undo    Ctrl+G jump to time
-  Ctrl+M merge selected    Space remove/restore    E edit image    PgUp/PgDn move 10
+  Ctrl+O open    Ctrl+E quick export    Ctrl+Shift+E export settings    Ctrl+Z undo
+  Ctrl+G jump to time    Ctrl+M merge selected    Space remove/restore
+  E edit image    PgUp/PgDn move 10 segments    drag vertically to select a range
 
 5. What "lossless" means
   * Bitmap: the original 2-bit palette indices are re-encoded 1:1 into PGS RLE

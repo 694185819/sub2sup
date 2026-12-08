@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.7.0 (2026-12-09)
+
+- The subtitle list now supports plain left-button drag selection: press on a
+  row and drag up/down to select a contiguous range, no Ctrl/Shift required.
+  Ctrl/Shift multi-selection is still available.
+- Added a scrollable "Activity log" panel at the bottom right. It records file
+  loading, removals/restores, image edits, batch edits, merges, undo, and every
+  export with its self-check summary.
+- Export is now one-click by default: it writes next to the source (using
+  `_1`, `_2` when needed) and shows progress in the status bar instead of
+  opening a setup dialog. Advanced settings remain under
+  "File → Export settings…" (`Ctrl+Shift+E`).
+- Added "File → Open output folder after export" (persisted). Export itself
+  no longer shows a result popup.
+
 ## v1.6.1 (2026-12-09)
 
 - Fixed batch absolute-position operations using the reference image's

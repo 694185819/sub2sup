@@ -135,6 +135,10 @@ class App:
         self.undo_stack: list[tuple] = []
         self.filter_mode = 'all'
         self.show_thumbs = tk.BooleanVar(value=True)
+        self.open_folder_after = tk.BooleanVar(
+            value=bool(updater._settings().get('open_folder_after')))
+        self._exporting = False
+        self.last_export_opts = None
         self.lang_menu_var = tk.StringVar(value=i18n.get_lang())
         self.preview_mode = 'frame'  # 'frame' | 'crop'
         self.load_q: queue.Queue = queue.Queue()
@@ -143,6 +147,8 @@ class App:
         self.current_index: int | None = None
         self._preview_token = 0
         self._busy = False
+        self._drag_anchor: str | None = None
+        self._dragging = False
         self._load_gen = 0
         self.update_info = None
         self._update_check_running = False
@@ -231,7 +237,11 @@ class App:
         m_file.add_command(label=T('ASS 高级渲染（VSFilter）…'),
                            command=self.vsrender_dialog)
         m_file.add_command(label=T('导出为 SUP…'), accelerator='Ctrl+E',
-                           command=self.export_dialog)
+                           command=self.quick_export)
+        m_file.add_command(label=T('导出设置…'), command=self.export_dialog)
+        m_file.add_checkbutton(label=T('导出后打开输出文件夹'),
+                               variable=self.open_folder_after,
+                               command=self._save_open_folder_pref)
         m_file.add_separator()
         m_file.add_command(label=T('打开文件所在文件夹'), command=self.open_folder)
         m_file.add_command(label=T('退出'), command=self._on_close)
@@ -277,7 +287,7 @@ class App:
         bar.pack(fill='x')
         self.btn_open = ttk.Button(bar, text='打开字幕文件…', command=self.open_dialog)
         self.btn_open.pack(side='left')
-        self.btn_export = ttk.Button(bar, text='导出为 SUP…', command=self.export_dialog,
+        self.btn_export = ttk.Button(bar, text='导出为 SUP…', command=self.quick_export,
                                      state='disabled')
         self.btn_export.pack(side='left', padx=(8, 0))
         ttk.Separator(bar, orient='vertical').pack(side='left', fill='y', padx=12)
@@ -357,6 +367,9 @@ class App:
         self.tree.bind('<Double-1>', self._on_double)
         self.tree.bind('<Key-e>', lambda e: self.edit_current())
         self.tree.bind('<Button-3>', self._tree_menu)
+        self.tree.bind('<ButtonPress-1>', self._tree_press)
+        self.tree.bind('<B1-Motion>', self._tree_drag)
+        self.tree.bind('<ButtonRelease-1>', self._tree_release)
         self.tree.bind('<Control-z>', lambda e: self.undo())
 
         right = ttk.Frame(paned, padding=(10, 0, 0, 0))
@@ -395,6 +408,17 @@ class App:
                                    state='disabled')
         self.btn_zoom.pack(side='right')
 
+        log_frame = ttk.LabelFrame(right, text=T('操作日志'), padding=(6, 4))
+        log_frame.pack(fill='x', pady=(8, 0))
+        self.log_text = tk.Text(log_frame, height=7, wrap='none', font=FONT_SMALL,
+                                background='#ffffff', borderwidth=1, relief='solid',
+                                state='disabled')
+        log_sb = ttk.Scrollbar(log_frame, orient='vertical', command=self.log_text.yview)
+        self.log_text.configure(yscrollcommand=log_sb.set)
+        self.log_text.pack(side='left', fill='both', expand=True)
+        log_sb.pack(side='right', fill='y')
+        self.log(T('就绪'))
+
         # bottom status bar
         status = ttk.Frame(self.root, padding=(10, 4))
         status.pack(fill='x', side='bottom')
@@ -405,9 +429,16 @@ class App:
         self.progress = ttk.Progressbar(status, mode='determinate', length=220)
         self.progress.pack(side='right', padx=12)
         self.progress.pack_forget()
+        # reserve the status bar before the expanding paned window, otherwise a
+        # tall right panel (preview + log) can push it below the client area.
+        status.pack_forget()
+        status.pack(fill='x', side='bottom')
+        paned.pack_forget()
+        paned.pack(fill='both', expand=True, padx=10, pady=(4, 4))
 
         self.root.bind('<Control-o>', lambda e: self.open_dialog())
-        self.root.bind('<Control-e>', lambda e: self.export_dialog())
+        self.root.bind('<Control-e>', lambda e: self.quick_export())
+        self.root.bind('<Control-Shift-E>', lambda e: self.export_dialog())
         self.root.bind('<Control-m>', lambda e: self.merge_selected())
         self.root.bind('<Control-z>', lambda e: self.undo())
         self.root.bind('<Control-g>', lambda e: self.jump_time())
@@ -564,7 +595,7 @@ class App:
             self.open_path(Path(path))
 
     def open_path(self, path: Path) -> None:
-        if self._busy:
+        if self._busy or self._exporting:
             return
         self._load_gen += 1
         self.load_cancel.clear()
@@ -733,9 +764,13 @@ class App:
                 self.tree.see(str(first))
                 self.tree.focus(str(first))
             self.status_file.configure(text=self._short_path(self.v.idx_path or self.v.sub_path))
+            self.log(T('已加载 {count} 段：{name}').format(
+                count=len(self.items), name=(self.v.idx_path or self.v.sub_path).name))
         else:
             self.status_file.configure(text=T('未打开文件'))
             self.status_counts.configure(text='')
+            if error is not None:
+                self.log(T('打开失败：{error}').format(error=error))
 
     def _guess_canvas(self) -> None:
         mx = max((it.x + it.w for it in self.items), default=1920)
@@ -794,7 +829,57 @@ class App:
         idx = int(sel[0])
         self.current_index = idx
         self._update_buttons()
-        self._render_preview(idx)
+        if not self._dragging:
+            self._render_preview(idx)
+
+    def _tree_press(self, event):
+        if event.state & 0x0005:
+            return None
+        row = self.tree.identify_row(event.y)
+        if not row:
+            return None
+        self._drag_anchor = row
+        self._dragging = True
+        self.tree.selection_set(row)
+        self.tree.focus(row)
+        self.current_index = int(row)
+        self._update_buttons()
+        return 'break'
+
+    def _tree_drag(self, event):
+        if self._drag_anchor is None:
+            return
+        if event.y < 18:
+            self.tree.yview_scroll(-1, 'units')
+        elif event.y > self.tree.winfo_height() - 18:
+            self.tree.yview_scroll(1, 'units')
+        row = self.tree.identify_row(event.y)
+        if not row:
+            return
+        kids = list(self.tree.get_children())
+        try:
+            a = kids.index(self._drag_anchor)
+            b = kids.index(row)
+        except ValueError:
+            return
+        lo, hi = (a, b) if a <= b else (b, a)
+        self.tree.selection_set(kids[lo:hi + 1])
+        self.tree.focus(row)
+        self.current_index = int(kids[lo])
+        self._update_buttons()
+        return 'break'
+
+    def _tree_release(self, event):
+        if not self._dragging:
+            return None
+        self._drag_anchor = None
+        self._dragging = False
+        sel = self.tree.selection()
+        if sel:
+            self.current_index = int(sel[0])
+            self._update_buttons()
+            self._render_preview(self.current_index)
+        return 'break'
 
     def _selected_indices(self) -> list[int]:
         return [int(i) for i in self.tree.selection()]
@@ -907,6 +992,10 @@ class App:
             self.undo_stack.append(('remove', changed))
             if len(self.undo_stack) > 200:
                 self.undo_stack.pop(0)
+        if changed:
+            self.log(T('删除 {count} 段').format(count=len(changed)) if
+                     (value is True or (value is None and all(self.items[i].removed for i in changed)))
+                     else T('恢复 {count} 段').format(count=len(changed)))
         self._update_counts()
         self._update_buttons()
         if self.current_index is not None:
@@ -921,6 +1010,7 @@ class App:
         if not self.undo_stack:
             return
         entry = self.undo_stack.pop()
+        self.log(T('撤销操作'))
         if entry and entry[0] == 'merge':
             _, keep, old_start, old_end, merged = entry
             info = self.items[keep]
@@ -995,6 +1085,9 @@ class App:
             self.tree.see(str(keep))
         except tk.TclError:
             pass
+        self.log(T('合并 {count} 段为 #{keep:04d}：{start} → {end}').format(
+            count=len(indices), keep=keep,
+            start=vobsub.ticks_to_time(start), end=vobsub.ticks_to_time(end)))
         self._update_counts()
         self._update_buttons()
         self._render_preview(keep)
@@ -1078,6 +1171,7 @@ class App:
             self._update_buttons()
             if self.current_index == index:
                 self._render_preview(index)
+            self.log(T('编辑图像 #{index:04d}').format(index=index))
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror(T('编辑图像提示'), str(exc), parent=self.root)
 
@@ -1115,6 +1209,8 @@ class App:
         self._update_buttons()
         if self.current_index in changes:
             self._render_preview(self.current_index)
+        if changes:
+            self.log(T('批量编辑 {count} 段').format(count=len(changes)))
         if errors:
             messagebox.showwarning(T('批量操作'),
                                    T('有 {count} 段处理失败').format(count=errors),
@@ -1231,6 +1327,142 @@ class App:
         self._localize(top)
 
     # ------------------------------------------------------------- export
+    def _save_open_folder_pref(self) -> None:
+        try:
+            data = updater._settings()
+            data['open_folder_after'] = bool(self.open_folder_after.get())
+            updater._save_settings(data)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _guess_export_fps(self) -> tuple[str, float]:
+        value = getattr(self.v, 'fps', None) or 23.976
+        for label, fps in pgs.FPS_LABELS:
+            if abs(fps - float(value)) < 0.01:
+                return label, fps
+        return pgs.FPS_LABELS[0]
+
+    def quick_export(self) -> None:
+        if not self.loaded or self.v is None or self._exporting:
+            return
+        kept = [it for it in self.items if not it.removed]
+        if not kept:
+            messagebox.showwarning(T('没有可导出的段落'), T('所有段落都被删除了。'),
+                                   parent=self.root)
+            return
+        source = self.canvas_size or (1920, 1080)
+        opts = self.last_export_opts or {}
+        canvas = tuple(opts.get('canvas') or source)
+        code = opts.get('profile', pgs.PROFILE_BD)
+        offset = int(opts.get('offset', 0) or 0)
+        hdr_target = opts.get('hdr')
+        _, fps = self._guess_export_fps()
+        if opts.get('fps'):
+            fps = float(opts['fps'])
+        elif code != pgs.PROFILE_BD:
+            fps = 23.976
+        profile_label = {
+            pgs.PROFILE_BD: T('Blu-ray 1080p (SDR)'),
+            pgs.PROFILE_UHD: T('UHD HDR (1080p PGS，推荐)'),
+            pgs.PROFILE_4K: T('4K PGS（试验性）'),
+        }.get(code, T('Blu-ray 1080p (SDR)'))
+        out = self._default_output()
+        q = queue.Queue()
+        edits = dict(self.edits)
+        self._exporting = True
+        self.btn_export.configure(state='disabled')
+        self.progress.pack(side='right', padx=12)
+        self.progress['value'] = 0
+        self.status_file.configure(text=T('导出中：{name}').format(name=out.name))
+        self.log(T('开始导出：{path}').format(path=out))
+
+        def work() -> None:
+            try:
+                v = formats.open_subtitle(self.path)
+                entries = v.iter_entries(self.track)
+                indices = [it.index for it in self.items if not it.removed]
+                edit_sx = canvas[0] / source[0]
+                edit_sy = canvas[1] / source[1]
+                if getattr(v, 'is_text', False):
+                    v.set_render_size(canvas[0], canvas[1])
+                    sx = sy = 1.0
+                else:
+                    sx, sy = edit_sx, edit_sy
+
+                def make_items():
+                    for n, i in enumerate(indices):
+                        info = self.items[i]
+                        start_t = max(0, info.start + offset * 90)
+                        end_t = max(start_t + 1, info.end + offset * 90)
+                        edit = edits.get(i)
+                        if edit is not None:
+                            item = pgs.PgsItem(start_t, end_t, edit.x, edit.y,
+                                               edit.width, edit.height,
+                                               edit.rows, edit.colors)
+                            if (edit_sx, edit_sy) != (1.0, 1.0):
+                                item = pgs.scale_item(item, edit_sx, edit_sy)
+                        else:
+                            nxt = entries[i + 1].start if i + 1 < len(entries) else None
+                            sub = v.decode(entries[i], nxt)
+                            item = pgs.PgsItem(start_t, end_t, sub.x, sub.y,
+                                               sub.width, sub.height,
+                                               sub.rows, sub.colors)
+                            if (sx, sy) != (1.0, 1.0):
+                                item = pgs.scale_item(item, sx, sy)
+                        yield item
+                        q.put(('p', n + 1, len(indices)))
+
+                stats = pgs.write_sup(
+                    make_items(), str(out), canvas[0], canvas[1], fps,
+                    progress=lambda a, b: q.put(('w', a, b)),
+                    hdr_target_y=hdr_target, total=len(indices))
+                try:
+                    report = pgs.inspect_sup(str(out), expected_canvas=canvas,
+                                             expected_fps=pgs.fps_code_for(fps),
+                                             hdr_target_y=hdr_target)
+                except Exception as exc:  # noqa: BLE001
+                    report = {'issues': [str(exc)]}
+                q.put(('done', out, stats, len(indices), report, profile_label))
+            except Exception as exc:  # noqa: BLE001
+                q.put(('error', exc))
+
+        def poll() -> None:
+            try:
+                while True:
+                    msg = q.get_nowait()
+                    if msg[0] == 'p':
+                        self.progress['value'] = msg[1] / max(1, msg[2]) * 60
+                    elif msg[0] == 'w':
+                        self.progress['value'] = 60 + msg[1] / max(1, msg[2]) * 40
+                    elif msg[0] == 'done':
+                        self._exporting = False
+                        self.progress.pack_forget()
+                        self._set_controls_enabled(True)
+                        self._update_buttons()
+                        self._export_done(msg[1], msg[3], msg[2], msg[4], msg[5])
+                        return
+                    elif msg[0] == 'error':
+                        self._exporting = False
+                        self.progress.pack_forget()
+                        self._set_controls_enabled(True)
+                        self._update_buttons()
+                        self.log(T('导出失败：{error}').format(error=msg[1]))
+                        messagebox.showerror(T('导出失败'), str(msg[1]),
+                                             parent=self.root)
+                        return
+            except queue.Empty:
+                pass
+            try:
+                if self.root.winfo_exists():
+                    self.root.after(60, poll)
+            except tk.TclError:
+                pass
+
+        self._set_controls_enabled(False)
+        self.btn_export.configure(state='disabled')
+        threading.Thread(target=work, daemon=True).start()
+        self.root.after(60, poll)
+
     def export_dialog(self) -> None:
         if not self.loaded:
             return
@@ -1417,6 +1649,11 @@ class App:
                     return
             state['running'] = True
             start_btn.configure(state='disabled')
+            self.last_export_opts = {
+                'profile': code, 'canvas': canvas, 'offset': offset,
+                'fps': fps, 'hdr': hdr_target,
+            }
+            self.log(T('开始导出：{path}').format(path=out))
             q = queue.Queue()
             profile_label = profile_var.get()
             source = source_canvas
@@ -1751,6 +1988,7 @@ class App:
                      report: dict | None = None, profile: str = '') -> None:
         size = out.stat().st_size if out.exists() else 0
         check = ''
+        issues = []
         if report:
             try:
                 segs = report.get('segments', 0)
@@ -1759,21 +1997,25 @@ class App:
                     segments=segs, sets=sets)
                 peak = report.get('peak_y')
                 if peak:
-                    check += '\n' + T('调色板峰值 Y：{y}').format(y=peak)
+                    check += T('，峰值 Y {y}').format(y=peak)
                 issues = report.get('issues') or []
                 if issues:
-                    check += '\n' + T('校验问题：{issues}').format(
+                    check += T('；校验问题：{issues}').format(
                         issues='; '.join(str(x) for x in issues))
             except Exception as exc:  # noqa: BLE001
                 check = T('结构自检异常：{error}').format(error=exc)
-        msg = T('导出成功！\n\n{path}\n\n{count} 段，{size:.2f} MB\n{check}').format(
-            path=out, count=count, size=size / 1048576, check=check)
+        self.status_file.configure(text=self._short_path(out))
+        self.log(T('导出完成：{name}（{count} 段，{size:.2f} MB）').format(
+            name=out.name, count=count, size=size / 1048576))
+        if check:
+            self.log(check)
         if profile:
-            msg += '\n' + profile
-        ask = messagebox.askyesno(T('导出成功'), msg + T('\n\n是否打开所在文件夹？'),
-                                  parent=self.root)
-        if ask:
-            os.startfile(str(out.parent))  # noqa: S606
+            self.log(profile)
+        if self.open_folder_after.get():
+            try:
+                os.startfile(str(out.parent))  # noqa: S606
+            except OSError:
+                pass
 
     # ------------------------------------------------------------- misc
     def open_folder(self) -> None:
@@ -2044,6 +2286,22 @@ class App:
     def _short_path(self, path: Path) -> str:
         s = str(path)
         return s if len(s) <= 100 else '…' + s[-97:]
+
+    def log(self, message: str) -> None:
+        text = getattr(self, 'log_text', None)
+        if text is None:
+            return
+        stamp = time.strftime('%H:%M:%S')
+        try:
+            text.configure(state='normal')
+            text.insert('end', f'[{stamp}] {message}\n')
+            lines = int(text.index('end-1c').split('.')[0])
+            if lines > 300:
+                text.delete('1.0', f'{lines - 300}.0')
+            text.see('end')
+            text.configure(state='disabled')
+        except tk.TclError:
+            pass
 
     def _on_close(self) -> None:
         self.load_cancel.set()
