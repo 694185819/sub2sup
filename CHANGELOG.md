@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.6.1 (2026-12-09)
+
+- Fixed batch absolute-position operations using the reference image's
+  post-operation origin instead of its origin when the batch started. This
+  affected batch crop/erase in "Same absolute screen area" mode when the
+  reference image came before other selected images.
+
 ## v1.6.0 (2026-12-09)
 
 - Batch image editing: select multiple rows before opening "Edit image…".

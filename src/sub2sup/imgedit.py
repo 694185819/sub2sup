@@ -258,20 +258,22 @@ class ImageEditDialog(tk.Toplevel):
 
     # ---------------------------------------------------------- batch actions
     def _batch_rect_for(self, origin: tuple[int, int], size: tuple[int, int],
-                        sel: tuple[float, float, float, float] | None = None
+                        sel: tuple[float, float, float, float] | None = None,
+                        ref_origin: tuple[int, int] | None = None
                         ) -> tuple[int, int, int, int] | None:
         if sel is None:
             sel = self._sel
         if sel is None:
             return None
+        base = ref_origin or self._origin
         x1, y1, x2, y2 = sel
         absolute = (self.batch_mode is not None and
                     self.batch_mode.get() == T('屏幕绝对位置'))
         if absolute:
-            x1 += self._origin[0] - origin[0]
-            x2 += self._origin[0] - origin[0]
-            y1 += self._origin[1] - origin[1]
-            y2 += self._origin[1] - origin[1]
+            x1 += base[0] - origin[0]
+            x2 += base[0] - origin[0]
+            y1 += base[1] - origin[1]
+            y2 += base[1] - origin[1]
         return bitmapedit.normalize_rect((x1, y1, x2, y2), *size)
 
     def _apply_batch(self, kind: str) -> None:
@@ -285,6 +287,7 @@ class ImageEditDialog(tk.Toplevel):
         if self._selected_rect() is None:
             return
         selection = self._sel
+        ref_origin = self._origin
         previous: dict[int, object] = {}
         changes: dict[int, object] = {}
         errors = 0
@@ -297,7 +300,7 @@ class ImageEditDialog(tk.Toplevel):
                 img, origin = self._img, self._origin
             else:
                 img, origin = bitmapedit.subtitle_image(source), (source.x, source.y)
-            local = self._batch_rect_for(origin, img.size, selection)
+            local = self._batch_rect_for(origin, img.size, selection, ref_origin)
             if local is None:
                 errors += 1
                 continue
