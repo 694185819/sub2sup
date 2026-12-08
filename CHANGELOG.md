@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.5.0 (2026-12-09)
+
+- Merge consecutive duplicate segments: select two or more adjacent rows and
+  right-click → "Merge selected (keep first)". The start/end times are merged,
+  the first bitmap is kept, and the rest are marked removed; Undo restores both
+  the timing and the removed rows. Toolbar button and `Ctrl+M` also work.
+- Export now uses the timing shown in the list for every segment, so merged
+  time ranges are honoured even when the kept segment has no bitmap edit.
+- Added a visible "Check for updates" toolbar button. The update dialog now
+  verifies the downloaded exe and, when running the single-file build,
+  automatically replaces and restarts without a second confirmation.
+
 ## v1.4.0 (2026-12-09)
 
 - New per-segment bitmap editor (VobSub, text and PGS input):

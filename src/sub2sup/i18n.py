@@ -281,6 +281,20 @@ EN: dict[str, str] = {
         'Select only one segment for image editing',
     '共 {total} 段   保留 {kept} 段   已删除 {removed} 段   已编辑 {edited} 段':
         'Total {total}   kept {kept}   removed {removed}   edited {edited}',
+    # merge / online update
+    '在线更新': 'Check for updates',
+    '合并所选…': 'Merge selected…',
+    '合并字幕段': 'Merge subtitle segments',
+    '合并所选段（保留第一段）': 'Merge selected (keep first)',
+    '请选择至少两段相同字幕进行合并':
+        'Select at least two identical subtitle segments to merge',
+    '所选段中包含已删除段，请先恢复再合并':
+        'The selection contains removed segments; restore them first',
+    '请选择连续的字幕段（中间不要跳过段落）':
+        'Select consecutive segments without skipping any in between',
+    '下载并更新': 'Download and update',
+    '下载完成，正在安装并重启…': 'Download complete; installing and restarting…',
+    '正在安装…': 'Installing…',
 }
 
 HELP_ZH = r"""字幕转 SUP 工具 使用说明
@@ -304,6 +318,8 @@ HELP_ZH = r"""字幕转 SUP 工具 使用说明
   * 图像编辑：选中一段，点「编辑图像…」。拖动框选要保留的正文，点「裁剪到选区」；
     也可框选水印/署名后「擦除选区」使其透明。编辑保持字幕原屏幕位置，导出时生效；
     点「重置为原始图像」可取消该段编辑。
+  * 合并重复句：选中连续的多段（Ctrl/Shift），右键 →「合并所选段（保留第一段）」；
+    程序合并起止时间并保留第一段画面，其余段标记删除，可用「撤销」恢复。
 
 三、导出 SUP
   1. 点「导出为 SUP…」，确认输出文件名。  2. 画布尺寸：.idx 文件会自动使用其标注的尺寸；单独 .sub 需自行确认。
@@ -313,7 +329,7 @@ HELP_ZH = r"""字幕转 SUP 工具 使用说明
 
 四、快捷键
   Ctrl+O 打开    Ctrl+E 导出    Ctrl+Z 撤销    Ctrl+G 跳转时间
-  Space 删除/恢复当前段    E 编辑图像    PgUp/PgDn 上下翻 10 段
+  Ctrl+M 合并所选    Space 删除/恢复当前段    E 编辑图像    PgUp/PgDn 上下翻 10 段
 
 五、关于“无损”
   * 位图：按原 2-bit 调色板索引 1:1 重编码为 PGS RLE，不重新渲染、不缩放。
@@ -391,6 +407,9 @@ HELP_EN = r"""Sub2Sup — Help
     You can also select a watermark/credit and click "Erase selection" to
     make it transparent. The on-screen position is preserved; edits are
     applied on export. "Reset to original" cancels the edit for that segment.
+  * Merge duplicate lines: select consecutive segments (Ctrl/Shift), then
+    right-click → "Merge selected (keep first)". Start/end times are merged,
+    the first image is kept and the rest are marked removed; "Undo" restores.
 
 3. Export SUP
   1. Click "Export to SUP…" and confirm the output file name.
@@ -403,7 +422,7 @@ HELP_EN = r"""Sub2Sup — Help
 
 4. Shortcuts
   Ctrl+O open    Ctrl+E export    Ctrl+Z undo    Ctrl+G jump to time
-  Space remove/restore current segment    E edit image    PgUp/PgDn move 10 segments
+  Ctrl+M merge selected    Space remove/restore    E edit image    PgUp/PgDn move 10
 
 5. What "lossless" means
   * Bitmap: the original 2-bit palette indices are re-encoded 1:1 into PGS RLE

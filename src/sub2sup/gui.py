@@ -132,7 +132,7 @@ class App:
         self.loaded = False
         self.track = 0
         self.path: Path | None = None
-        self.undo_stack: list[list[int]] = []
+        self.undo_stack: list[tuple] = []
         self.filter_mode = 'all'
         self.show_thumbs = tk.BooleanVar(value=True)
         self.lang_menu_var = tk.StringVar(value=i18n.get_lang())
@@ -242,6 +242,8 @@ class App:
         m_edit.add_command(label=T('恢复所选段落'), command=self.restore_selected)
         m_edit.add_command(label=T('全部恢复'), command=self.restore_all)
         m_edit.add_separator()
+        m_edit.add_command(label=T('合并所选段（保留第一段）'), accelerator='Ctrl+M',
+                           command=self.merge_selected)
         m_edit.add_command(label=T('编辑图像…'), accelerator='E', command=self.edit_current)
         m_edit.add_command(label=T('撤销上一次删除'), accelerator='Ctrl+Z', command=self.undo)
         menubar.add_cascade(label=T('编辑'), menu=m_edit)
@@ -318,6 +320,8 @@ class App:
 
         self.filter_label = ttk.Label(bar, text='', style='Hint.TLabel')
         self.filter_label.pack(side='right')
+        self.btn_online = ttk.Button(bar, text='在线更新', command=self.check_updates)
+        self.btn_online.pack(side='right', padx=(0, 8))
 
         # main paned
         paned = ttk.PanedWindow(self.root, orient='horizontal')
@@ -352,6 +356,7 @@ class App:
         self.tree.bind('<space>', lambda e: self.toggle_selected())
         self.tree.bind('<Double-1>', self._on_double)
         self.tree.bind('<Key-e>', lambda e: self.edit_current())
+        self.tree.bind('<Button-3>', self._tree_menu)
         self.tree.bind('<Control-z>', lambda e: self.undo())
 
         right = ttk.Frame(paned, padding=(10, 0, 0, 0))
@@ -403,6 +408,7 @@ class App:
 
         self.root.bind('<Control-o>', lambda e: self.open_dialog())
         self.root.bind('<Control-e>', lambda e: self.export_dialog())
+        self.root.bind('<Control-m>', lambda e: self.merge_selected())
         self.root.bind('<Control-z>', lambda e: self.undo())
         self.root.bind('<Control-g>', lambda e: self.jump_time())
         self.root.bind('<Prior>', lambda e: self.step(-10))
@@ -881,7 +887,8 @@ class App:
     def restore_selected(self) -> None:
         self._set_removed(self._selected_indices(), False)
 
-    def _set_removed(self, indices: list[int], value: bool | None) -> None:
+    def _set_removed(self, indices: list[int], value: bool | None,
+                     push_undo: bool = True) -> None:
         if not indices or not self.loaded:
             return
         changed = []
@@ -896,8 +903,8 @@ class App:
                     self.tree.item(str(i), tags=tags)
                 except tk.TclError:
                     pass
-        if changed and value is not False:
-            self.undo_stack.append(changed)
+        if changed and value is not False and push_undo:
+            self.undo_stack.append(('remove', changed))
             if len(self.undo_stack) > 200:
                 self.undo_stack.pop(0)
         self._update_counts()
@@ -913,9 +920,84 @@ class App:
     def undo(self) -> None:
         if not self.undo_stack:
             return
-        batch = self.undo_stack.pop()
+        entry = self.undo_stack.pop()
+        if entry and entry[0] == 'merge':
+            _, keep, old_start, old_end, merged = entry
+            info = self.items[keep]
+            info.start = old_start
+            info.end = old_end
+            for i in merged:
+                self.items[i].removed = False
+                try:
+                    self.tree.item(str(i), tags=())
+                except tk.TclError:
+                    pass
+            try:
+                self.tree.item(str(keep), values=self._row_values(info))
+            except tk.TclError:
+                pass
+            self.current_index = keep
+            try:
+                self.tree.selection_set(str(keep))
+                self.tree.see(str(keep))
+            except tk.TclError:
+                pass
+            self._update_counts()
+            self._update_buttons()
+            self._render_preview(keep)
+            return
+        batch = entry[1] if entry else []
         self._set_removed(batch, False)
         self._update_counts()
+
+    def merge_selected(self) -> None:
+        if not self.loaded:
+            return
+        indices = sorted(self._selected_indices())
+        if len(indices) < 2:
+            messagebox.showinfo(T('合并字幕段'), T('请选择至少两段相同字幕进行合并'),
+                                parent=self.root)
+            return
+        if any(self.items[i].removed for i in indices):
+            messagebox.showwarning(T('合并字幕段'),
+                                   T('所选段中包含已删除段，请先恢复再合并'),
+                                   parent=self.root)
+            return
+        if indices != list(range(indices[0], indices[-1] + 1)):
+            messagebox.showwarning(T('合并字幕段'),
+                                   T('请选择连续的字幕段（中间不要跳过段落）'),
+                                   parent=self.root)
+            return
+        keep = indices[0]
+        merged = indices[1:]
+        info = self.items[keep]
+        old_start, old_end = info.start, info.end
+        start = min(self.items[i].start for i in indices)
+        end = max(self.items[i].end for i in indices)
+        for i in merged:
+            self.items[i].removed = True
+            try:
+                self.tree.item(str(i), tags=('removed',))
+            except tk.TclError:
+                pass
+        info.start = start
+        info.end = end
+        try:
+            self.tree.item(str(keep), values=self._row_values(info))
+        except tk.TclError:
+            pass
+        self.undo_stack.append(('merge', keep, old_start, old_end, merged))
+        if len(self.undo_stack) > 200:
+            self.undo_stack.pop(0)
+        self.current_index = keep
+        try:
+            self.tree.selection_set(str(keep))
+            self.tree.see(str(keep))
+        except tk.TclError:
+            pass
+        self._update_counts()
+        self._update_buttons()
+        self._render_preview(keep)
 
     def _update_counts(self) -> None:
         total = len(self.items)
@@ -1006,6 +1088,33 @@ class App:
             return
         self.tree.selection_set(row)
         self._set_removed([int(row)], None)
+
+    def _tree_menu(self, event) -> None:
+        row = self.tree.identify_row(event.y)
+        if not row:
+            return
+        if row not in self.tree.selection():
+            self.tree.selection_set(row)
+            self.tree.focus(row)
+        self.current_index = int(row)
+        self._update_buttons()
+        menu = tk.Menu(self.root, tearoff=0)
+        sel = self._selected_indices()
+        if len(sel) >= 2:
+            menu.add_command(label=T('合并所选段（保留第一段）'),
+                             command=self.merge_selected)
+        if len(sel) == 1:
+            menu.add_command(label=T('编辑图像…'), command=self.edit_current)
+        menu.add_separator()
+        if all(self.items[i].removed for i in sel):
+            menu.add_command(label=T('恢复所选'), command=self.restore_selected)
+        else:
+            menu.add_command(label=T('删除所选'), command=self.delete_selected)
+        self._tree_menu_ref = menu
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
 
     # ------------------------------------------------------------- filtering
     def set_filter(self, mode: str) -> None:
@@ -1296,10 +1405,11 @@ class App:
                         for n, i in enumerate(indices):
                             if state['cancel'].is_set():
                                 raise ExportCancelled()
+                            info = self.items[i]
+                            start_t = max(0, info.start + offset * 90)
+                            end_t = max(start_t + 1, info.end + offset * 90)
                             edit = edits.get(i)
                             if edit is not None:
-                                start_t = max(0, edit.start + offset * 90)
-                                end_t = max(start_t + 1, edit.end + offset * 90)
                                 item = pgs.PgsItem(
                                     start_t, end_t, edit.x, edit.y,
                                     edit.width, edit.height, edit.rows, edit.colors)
@@ -1308,8 +1418,6 @@ class App:
                             else:
                                 nxt = entries[i + 1].start if i + 1 < len(entries) else None
                                 sub = v.decode(entries[i], nxt)
-                                start_t = max(0, sub.start + offset * 90)
-                                end_t = max(start_t + 1, sub.end + offset * 90)
                                 item = pgs.PgsItem(start_t, end_t, sub.x, sub.y,
                                                    sub.width, sub.height, sub.rows, sub.colors)
                                 if (sx, sy) != (1.0, 1.0):
@@ -1782,13 +1890,14 @@ class App:
             if dest:
                 os.startfile(str(Path(dest).parent))  # noqa: S606
 
-        def do_install() -> None:
+        def do_install(auto: bool = False) -> None:
             dest = state.get('dest')
             if not dest:
                 return
-            if not messagebox.askyesno(T('软件更新'),
-                                       T('安装程序将在本程序退出后替换并重启。是否继续？'),
-                                       parent=dlg):
+            if not auto and not messagebox.askyesno(
+                    T('软件更新'),
+                    T('安装程序将在本程序退出后替换并重启。是否继续？'),
+                    parent=dlg):
                 return
             if updater.install_and_restart(Path(dest), Path(sys.executable)):
                 dlg.destroy()
@@ -1802,9 +1911,12 @@ class App:
         def set_downloaded(dest: Path) -> None:
             state['dest'] = str(dest)
             status.configure(text=f'{T("下载完成")}  {dest}')
-            dl_btn.configure(text=T('打开下载位置'), command=open_folder, state='normal')
             if getattr(sys, 'frozen', False) and updater.can_install(Path(sys.executable)):
-                dl_btn.configure(text=T('立即安装并重启'), command=do_install)
+                status.configure(text=T('下载完成，正在安装并重启…'))
+                dl_btn.configure(text=T('正在安装…'), state='disabled')
+                dlg.after(300, lambda: do_install(True))
+            else:
+                dl_btn.configure(text=T('打开下载位置'), command=open_folder, state='normal')
 
         def start_download() -> None:
             if state['downloading'] or not info.asset_url:
@@ -1871,7 +1983,7 @@ class App:
             threading.Thread(target=work, daemon=True).start()
             dlg.after(80, poll)
 
-        dl_btn = ttk.Button(btns, text=T('下载并安装'), command=start_download)
+        dl_btn = ttk.Button(btns, text=T('下载并更新'), command=start_download)
         dl_btn.pack(side='right')
         if not info.asset_url:
             dl_btn.configure(state='disabled')
