@@ -3,7 +3,7 @@
 ## v1.7.0 (2026-12-09)
 
 - The subtitle list now supports plain left-button drag selection: press on a
-  row and drag up/down to select a contiguous range, no Ctrl/Shift required.
+  row and drag up/down to select a contiguous range, without Ctrl/Shift.
   Ctrl/Shift multi-selection is still available.
 - Added a scrollable "Activity log" panel at the bottom right. It records file
   loading, removals/restores, image edits, batch edits, merges, undo, and every
