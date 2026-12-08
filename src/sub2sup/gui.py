@@ -137,6 +137,8 @@ class App:
         self.show_thumbs = tk.BooleanVar(value=True)
         self.open_folder_after = tk.BooleanVar(
             value=bool(updater._settings().get('open_folder_after')))
+        self.export_mode_var = tk.BooleanVar(
+            value=bool(updater._settings().get('always_show_export_settings')))
         self._exporting = False
         self.last_export_opts = None
         self.lang_menu_var = tk.StringVar(value=i18n.get_lang())
@@ -237,7 +239,7 @@ class App:
         m_file.add_command(label=T('ASS 高级渲染（VSFilter）…'),
                            command=self.vsrender_dialog)
         m_file.add_command(label=T('导出为 SUP…'), accelerator='Ctrl+E',
-                           command=self.quick_export)
+                           command=self.export_action)
         m_file.add_command(label=T('导出设置…'), command=self.export_dialog)
         m_file.add_checkbutton(label=T('导出后打开输出文件夹'),
                                variable=self.open_folder_after,
@@ -287,9 +289,17 @@ class App:
         bar.pack(fill='x')
         self.btn_open = ttk.Button(bar, text='打开字幕文件…', command=self.open_dialog)
         self.btn_open.pack(side='left')
-        self.btn_export = ttk.Button(bar, text='导出为 SUP…', command=self.quick_export,
-                                     state='disabled')
-        self.btn_export.pack(side='left', padx=(8, 0))
+        self.btn_export_settings = ttk.Button(bar, text='导出设置…', width=10,
+                                              command=self.export_dialog,
+                                              state='disabled')
+        self.btn_export_settings.pack(side='left', padx=(8, 0))
+        self.btn_export = ttk.Button(bar, text='导出为 SUP…', width=10,
+                                     command=self.export_action, state='disabled')
+        self.btn_export.pack(side='left', padx=(2, 0))
+        self.export_mode = ttk.Checkbutton(
+            bar, text=T('每次设置'), variable=self.export_mode_var,
+            command=self._save_export_mode_pref)
+        self.export_mode.pack(side='left', padx=(6, 0))
         ttk.Separator(bar, orient='vertical').pack(side='left', fill='y', padx=12)
         self.btn_del = ttk.Button(bar, text='删除所选', command=self.delete_selected,
                                   state='disabled')
@@ -329,7 +339,8 @@ class App:
         self.track_box.bind('<<ComboboxSelected>>', self._on_track_change)
 
         self.filter_label = ttk.Label(bar, text='', style='Hint.TLabel')
-        self.filter_label.pack(side='right')
+        # the count is already shown in the bottom status bar; keeping this
+        # label would squeeze the export/update buttons on 1480px windows.
         self.btn_online = ttk.Button(bar, text='在线更新', command=self.check_updates)
         self.btn_online.pack(side='right', padx=(0, 8))
 
@@ -437,7 +448,7 @@ class App:
         paned.pack(fill='both', expand=True, padx=10, pady=(4, 4))
 
         self.root.bind('<Control-o>', lambda e: self.open_dialog())
-        self.root.bind('<Control-e>', lambda e: self.quick_export())
+        self.root.bind('<Control-e>', lambda e: self.export_action())
         self.root.bind('<Control-Shift-E>', lambda e: self.export_dialog())
         self.root.bind('<Control-m>', lambda e: self.merge_selected())
         self.root.bind('<Control-z>', lambda e: self.undo())
@@ -1114,6 +1125,7 @@ class App:
         self.btn_restore.configure(state='normal' if has and any_removed else 'disabled')
         self.btn_undo.configure(state='normal' if self.undo_stack else 'disabled')
         self.btn_export.configure(state='normal' if has and sum(1 for it in self.items if not it.removed) else 'disabled')
+        self.btn_export_settings.configure(state='normal' if has and sum(1 for it in self.items if not it.removed) else 'disabled')
         self.btn_toggle.configure(state='normal' if has and self.current_index is not None else 'disabled')
         self.btn_edit.configure(state='normal' if has and self.current_index is not None else 'disabled')
         self.btn_prev.configure(state='normal' if has else 'disabled')
@@ -1327,6 +1339,22 @@ class App:
         self._localize(top)
 
     # ------------------------------------------------------------- export
+    def export_action(self) -> None:
+        if not self.loaded:
+            return
+        if self.export_mode_var.get():
+            self.export_dialog()
+        else:
+            self.quick_export()
+
+    def _save_export_mode_pref(self) -> None:
+        try:
+            data = updater._settings()
+            data['always_show_export_settings'] = bool(self.export_mode_var.get())
+            updater._save_settings(data)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _save_open_folder_pref(self) -> None:
         try:
             data = updater._settings()
@@ -2279,6 +2307,7 @@ class App:
             w.configure(state=state if enabled else 'disabled')
         self.btn_open.configure(state='normal')
         self.btn_export.configure(state='normal' if enabled else 'disabled')
+        self.btn_export_settings.configure(state='normal' if enabled else 'disabled')
         self.btn_undo.configure(state='disabled')
         self.filter_box.configure(state='readonly' if enabled else 'disabled')
         self.lang_box.configure(state='readonly' if enabled else 'disabled')

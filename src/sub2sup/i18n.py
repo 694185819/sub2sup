@@ -335,6 +335,7 @@ EN: dict[str, str] = {
     '编辑图像 #{index:04d}': 'Edited image #{index:04d}',
     '批量编辑 {count} 段': 'Batch edited {count} segment(s)',
     '导出设置…': 'Export settings…',
+    '每次设置': 'Always show settings',
     '导出后打开输出文件夹': 'Open output folder after export',
     '导出中：{name}': 'Exporting: {name}',
     '开始导出：{path}': 'Export started: {path}',
@@ -374,12 +375,12 @@ HELP_ZH = r"""字幕转 SUP 工具 使用说明
     程序合并起止时间并保留第一段画面，其余段标记删除，可用「撤销」恢复。
 
 三、导出 SUP
-  1. 点「导出为 SUP…」会直接使用默认/上次设置导出，不再弹设置窗口；输出名默认与源文件
-     同目录，若已存在会自动加 _1、_2。
-  2. 需要改输出规格（UHD/4K、帧率、HDR、偏移）时，用「文件 → 导出设置…」。
-  3. 导出进度显示在底部；右下角「操作日志」会记录加载、删除、编辑、合并和每次导出。
-  4. 「文件 → 导出后打开输出文件夹」可让导出完成后自动打开所在文件夹。
-  5. 得到的 .sup 可直接交给 tsMuxeR / mkvmerge 封装进原盘 ISO。
+  1. 工具栏左侧「导出设置…」用于调整规格；右侧「导出为 SUP…」按默认/上次设置直接导出。
+  2. 点击「导出设置…」可改输出规格（UHD/4K、帧率、HDR、偏移）和输出文件名。
+  3. 「导出设置…」旁边的「每次设置」开关打开后，每次导出都会先显示设置窗。
+  4. 导出进度显示在底部；右下角「操作日志」会记录加载、删除、编辑、合并和每次导出。
+  5. 「文件 → 导出后打开输出文件夹」可让导出完成后自动打开所在文件夹。
+  6. 得到的 .sup 可直接交给 tsMuxeR / mkvmerge 封装进原盘 ISO。
 
 四、快捷键
   Ctrl+O 打开    Ctrl+E 一键导出    Ctrl+Shift+E 导出设置    Ctrl+Z 撤销
@@ -474,15 +475,16 @@ HELP_EN = r"""Sub2Sup — Help
     the first image is kept and the rest are marked removed; "Undo" restores.
 
 3. Export SUP
-  1. Click "Export to SUP…" to export directly with the default/last settings;
-     no setup dialog appears. The output goes next to the source file, and an
-     existing name is suffixed with _1, _2.
-  2. Use "File → Export settings…" to change UHD/4K, frame rate, HDR or offset.
-  3. Progress is shown in the status bar; the "Activity log" at the bottom
+  1. Use "Export settings…" on the left to adjust output; "Export to SUP…" on
+     the right exports directly with the default/last settings.
+  2. The settings dialog can change UHD/4K, frame rate, HDR, offset and output path.
+  3. Enable "Always show settings" next to the buttons to open the settings
+     dialog for every export (the button and Ctrl+E).
+  4. Progress is shown in the status bar; the "Activity log" at the bottom
      right records loading, removals, edits, merges and every export.
-  4. "File → Open output folder after export" opens the folder automatically
+  5. "File → Open output folder after export" opens the folder automatically
      when done.
-  5. The resulting .sup can be muxed into a Blu-ray ISO with tsMuxeR or
+  6. The resulting .sup can be muxed into a Blu-ray ISO with tsMuxeR or
      mkvmerge.
 
 4. Shortcuts

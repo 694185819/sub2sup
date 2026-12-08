@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.7.1 (2026-12-09)
+
+- Split the export toolbar button into two equal-width buttons:
+  "导出设置…" and "导出为 SUP…". The settings dialog has a visible toolbar
+  entry again while one-click export remains available.
+- Added a "每次设置" switch beside the two buttons (persisted). When enabled,
+  both the button and `Ctrl+E` open the export settings dialog; when disabled,
+  they use the one-click export path.
+- This addresses the missing settings entry introduced by the v1.7.0
+  one-click export change.
+
 ## v1.7.0 (2026-12-09)
 
 - The subtitle list now supports plain left-button drag selection: press on a
