@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.4.0 (2026-12-09)
+
+- New per-segment bitmap editor (VobSub, text and PGS input):
+  - drag a selection and crop to the body text, preserving the original
+    on-screen position;
+  - erase watermarks/credits by making the selection transparent;
+  - fit/100%/200%/400% zoom, numeric selection coordinates, undo and
+    "reset to original image";
+  - edited segments are marked with `*`; preview, thumbnail and export use
+    the edited bitmap; edits are re-quantized with a compact palette.
+- Core bitmap-edit self-test added to `tests/run_all.py`.
+
 ## v1.3.2 (2026-11-29)
 
 - PGS composition-state parsing now uses the top two bits of the PCS state

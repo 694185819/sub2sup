@@ -15,6 +15,7 @@ CASES = [
     (ROOT / 'tests' / 'selftest.py', [str(ROOT / 'demo' / 'demo.idx')]),
     (ROOT / 'tests' / 'text_selftest.py', []),
     (ROOT / 'tests' / 'sup_selftest.py', []),
+    (ROOT / 'tests' / 'bitmap_selftest.py', []),
 ]
 
 

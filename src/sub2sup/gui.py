@@ -23,7 +23,7 @@ except Exception:  # noqa: BLE001 - optional dependency
     DND_FILES = 'DND_Files'
     HAS_DND = False
 
-from . import __version__, formats, i18n, pgs, render, updater, vsrender, vobsub
+from . import __version__, bitmapedit, formats, i18n, imgedit, pgs, render, updater, vsrender, vobsub
 from .icon_data import ICON_PNG_B64
 
 T = i18n.T
@@ -127,6 +127,8 @@ class App:
         self.canvas_size: tuple[int, int] | None = None
         self.items: list[ItemInfo] = []
         self.photos: dict[int, tk.PhotoImage] = {}
+        self.edits: dict[int, bitmapedit.BitmapEdit] = {}
+        self.edit_dialog = None
         self.loaded = False
         self.track = 0
         self.path: Path | None = None
@@ -240,6 +242,7 @@ class App:
         m_edit.add_command(label=T('恢复所选段落'), command=self.restore_selected)
         m_edit.add_command(label=T('全部恢复'), command=self.restore_all)
         m_edit.add_separator()
+        m_edit.add_command(label=T('编辑图像…'), accelerator='E', command=self.edit_current)
         m_edit.add_command(label=T('撤销上一次删除'), accelerator='Ctrl+Z', command=self.undo)
         menubar.add_cascade(label=T('编辑'), menu=m_edit)
 
@@ -348,6 +351,7 @@ class App:
         self.tree.bind('<Delete>', lambda e: self.delete_selected())
         self.tree.bind('<space>', lambda e: self.toggle_selected())
         self.tree.bind('<Double-1>', self._on_double)
+        self.tree.bind('<Key-e>', lambda e: self.edit_current())
         self.tree.bind('<Control-z>', lambda e: self.undo())
 
         right = ttk.Frame(paned, padding=(10, 0, 0, 0))
@@ -379,6 +383,9 @@ class App:
         self.btn_toggle = ttk.Button(actions, text='删除此段 (Space)',
                                      command=self.toggle_selected, state='disabled')
         self.btn_toggle.pack(side='left', padx=(18, 0))
+        self.btn_edit = ttk.Button(actions, text='编辑图像…',
+                                   command=self.edit_current, state='disabled')
+        self.btn_edit.pack(side='left', padx=(6, 0))
         self.btn_zoom = ttk.Button(actions, text='细节 1:1', command=self.toggle_zoom,
                                    state='disabled')
         self.btn_zoom.pack(side='right')
@@ -558,6 +565,7 @@ class App:
         self._busy = True
         self._set_controls_enabled(False)
         self.items = []
+        self.edits.clear()
         self.photos.clear()
         self.tree.delete(*self.tree.get_children())
         self.undo_stack.clear()
@@ -735,11 +743,15 @@ class App:
         self.warn_label.configure(text=T(
             '单 .sub 文件：调色板使用经典 VobSub 默认值，画布尺寸请按原片在导出时确认。'))
 
+    def _row_values(self, info: ItemInfo) -> tuple:
+        mark = '*' if info.index in self.edits else ''
+        return (f'{info.index:04d}{mark}',
+                vobsub.ticks_to_time(info.start), vobsub.ticks_to_time(info.end),
+                f'{info.duration / 90000:.2f}s', self._pos_text(info),
+                f'{info.w}×{info.h}')
+
     def _insert_item(self, info: ItemInfo) -> None:
-        values = (f'{info.index:04d}',
-                  vobsub.ticks_to_time(info.start), vobsub.ticks_to_time(info.end),
-                  f'{info.duration / 90000:.2f}s', self._pos_text(info),
-                  f'{info.w}×{info.h}')
+        values = self._row_values(info)
         image = None
         if self.show_thumbs.get():
             image = self.photos.get(info.index)
@@ -819,8 +831,10 @@ class App:
         self._preview_token += 1
         token = self._preview_token
         try:
-            entry = self.v.iter_entries(self.track)[index]
-            sub = self.v.decode(entry, self._next_start(index))
+            sub = self.edits.get(index)
+            if sub is None:
+                entry = self.v.iter_entries(self.track)[index]
+                sub = self.v.decode(entry, self._next_start(index))
         except Exception as exc:  # noqa: BLE001
             self.info_label.configure(text=T('预览失败：{exc}').format(exc=exc))
             return
@@ -907,10 +921,11 @@ class App:
         total = len(self.items)
         removed = sum(1 for it in self.items if it.removed)
         kept = total - removed
+        edited = sum(1 for i in self.edits if not self.items[i].removed)
         if total:
             self.status_counts.configure(text=T(
-                '共 {total} 段   保留 {kept} 段   已删除 {removed} 段').format(
-                total=total, kept=kept, removed=removed))
+                '共 {total} 段   保留 {kept} 段   已删除 {removed} 段   已编辑 {edited} 段').format(
+                total=total, kept=kept, removed=removed, edited=edited))
             self.filter_label.configure(text=T('显示 {shown} / {total} 段').format(
                 shown=len(self.tree.get_children()), total=total))
         else:
@@ -925,9 +940,65 @@ class App:
         self.btn_undo.configure(state='normal' if self.undo_stack else 'disabled')
         self.btn_export.configure(state='normal' if has and sum(1 for it in self.items if not it.removed) else 'disabled')
         self.btn_toggle.configure(state='normal' if has and self.current_index is not None else 'disabled')
+        self.btn_edit.configure(state='normal' if has and self.current_index is not None else 'disabled')
         self.btn_prev.configure(state='normal' if has else 'disabled')
         self.btn_next.configure(state='normal' if has else 'disabled')
         self.btn_zoom.configure(state='normal' if has and self.current_index is not None else 'disabled')
+
+    # ------------------------------------------------------------- image edit
+    def edit_current(self) -> None:
+        if not self.loaded or not self.v:
+            return
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showinfo(T('编辑图像提示'), T('请先选择一个字幕段'), parent=self.root)
+            return
+        if len(sel) > 1:
+            messagebox.showinfo(T('编辑图像提示'),
+                                T('请只选择一段进行图像编辑'), parent=self.root)
+            return
+        index = int(sel[0])
+        try:
+            entry = self.v.iter_entries(self.track)[index]
+            sub = self.v.decode(entry, self._next_start(index))
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(T('编辑图像提示'), str(exc), parent=self.root)
+            return
+        dlg = imgedit.ImageEditDialog(
+            self.root, sub, existing=self.edits.get(index),
+            title=f'{T("图像编辑")} #{index:04d}',
+            on_save=lambda edit: self._apply_edit(index, edit))
+        self.edit_dialog = dlg
+
+    def _apply_edit(self, index: int, edit) -> None:
+        info = self.items[index]
+        try:
+            if edit is None:
+                entry = self.v.iter_entries(self.track)[index]
+                sub = self.v.decode(entry, self._next_start(index))
+                info.x, info.y = sub.x, sub.y
+                info.w, info.h = sub.width, sub.height
+                tw, th, buf = render.thumb(sub.rows, sub.colors, 236, 38)
+                self.edits.pop(index, None)
+            else:
+                self.edits[index] = edit
+                info.x, info.y = edit.x, edit.y
+                info.w, info.h = edit.width, edit.height
+                tw, th, buf = render.thumb(edit.rows, edit.colors, 236, 38)
+            info.thumb = render.png_bytes(tw, th, buf)
+            self.photos.pop(index, None)
+            image = None
+            if self.show_thumbs.get():
+                image = tk.PhotoImage(data=base64.b64encode(info.thumb).decode('ascii'))
+                self.photos[index] = image
+            if self.tree.exists(str(index)):
+                self.tree.item(str(index), values=self._row_values(info), image=image)
+            if self.current_index == index:
+                self._render_preview(index)
+            self._update_counts()
+            self._update_buttons()
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(T('编辑图像提示'), str(exc), parent=self.root)
 
     def _on_double(self, event) -> None:
         row = self.tree.identify_row(event.y)
@@ -1202,18 +1273,21 @@ class App:
             q = queue.Queue()
             profile_label = profile_var.get()
             source = source_canvas
+            edits = dict(self.edits)
 
             def work() -> None:
                 try:
                     v = formats.open_subtitle(self.path)
                     entries = v.iter_entries(self.track)
                     indices = [it.index for it in self.items if not it.removed]
+                    edit_sx = canvas[0] / source[0]
+                    edit_sy = canvas[1] / source[1]
                     if getattr(v, 'is_text', False):
                         v.set_render_size(canvas[0], canvas[1])
                         sx = sy = 1.0
                     else:
-                        sx = canvas[0] / source[0]
-                        sy = canvas[1] / source[1]
+                        sx = edit_sx
+                        sy = edit_sy
 
                     class ExportCancelled(Exception):
                         pass
@@ -1222,14 +1296,24 @@ class App:
                         for n, i in enumerate(indices):
                             if state['cancel'].is_set():
                                 raise ExportCancelled()
-                            nxt = entries[i + 1].start if i + 1 < len(entries) else None
-                            sub = v.decode(entries[i], nxt)
-                            start_t = max(0, sub.start + offset * 90)
-                            end_t = max(start_t + 1, sub.end + offset * 90)
-                            item = pgs.PgsItem(start_t, end_t, sub.x, sub.y,
-                                               sub.width, sub.height, sub.rows, sub.colors)
-                            if (sx, sy) != (1.0, 1.0):
-                                item = pgs.scale_item(item, sx, sy)
+                            edit = edits.get(i)
+                            if edit is not None:
+                                start_t = max(0, edit.start + offset * 90)
+                                end_t = max(start_t + 1, edit.end + offset * 90)
+                                item = pgs.PgsItem(
+                                    start_t, end_t, edit.x, edit.y,
+                                    edit.width, edit.height, edit.rows, edit.colors)
+                                if (edit_sx, edit_sy) != (1.0, 1.0):
+                                    item = pgs.scale_item(item, edit_sx, edit_sy)
+                            else:
+                                nxt = entries[i + 1].start if i + 1 < len(entries) else None
+                                sub = v.decode(entries[i], nxt)
+                                start_t = max(0, sub.start + offset * 90)
+                                end_t = max(start_t + 1, sub.end + offset * 90)
+                                item = pgs.PgsItem(start_t, end_t, sub.x, sub.y,
+                                                   sub.width, sub.height, sub.rows, sub.colors)
+                                if (sx, sy) != (1.0, 1.0):
+                                    item = pgs.scale_item(item, sx, sy)
                             yield item
                             q.put(('decode', n + 1, len(indices)))
 
@@ -1799,7 +1883,7 @@ class App:
     def _set_controls_enabled(self, enabled: bool) -> None:
         state = 'normal' if enabled else 'disabled'
         for w in (self.btn_del, self.btn_restore, self.btn_prev, self.btn_next,
-                  self.btn_toggle, self.btn_zoom, self.btn_jump):
+                  self.btn_toggle, self.btn_edit, self.btn_zoom, self.btn_jump):
             w.configure(state=state if enabled else 'disabled')
         self.btn_open.configure(state='normal')
         self.btn_export.configure(state='normal' if enabled else 'disabled')

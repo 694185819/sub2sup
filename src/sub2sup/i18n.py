@@ -238,6 +238,49 @@ EN: dict[str, str] = {
     '高级渲染已取消': 'Advanced render cancelled',
     '渲染进度：{done}/{total}': 'Render progress: {done}/{total}',
     '打开 SUP 字幕…': 'Open SUP subtitle…',
+    # image editor
+    '图像编辑': 'Image editor',
+    '编辑图像…': 'Edit image…',
+    '编辑此段图像 (E)': 'Edit image (E)',
+    '拖动框选要保留的区域；裁剪后字幕保持原来的屏幕位置。':
+        'Drag a box around the part to keep; cropping preserves the on-screen position.',
+    '缩放：': 'Zoom: ',
+    '适应': 'Fit',
+    '选区（相对当前图像，单位像素）':
+        'Selection (relative to this image, pixels)',
+    '按坐标选中': 'Use coordinates',
+    '裁剪到选区': 'Crop to selection',
+    '擦除选区（变透明）': 'Erase selection (transparent)',
+    '全选': 'Select all',
+    '撤销 (Ctrl+Z)': 'Undo (Ctrl+Z)',
+    '重置为原始图像': 'Reset to original',
+    '提示：擦除适合去掉角落水印；裁剪适合只保留正文。':
+        'Tip: erase for corner watermarks; crop to keep only the body text.',
+    '当前图像：{w}×{h} 像素\n屏幕位置：({x}, {y})\n缩放：{z:.0%}':
+        'Image: {w}×{h} px\nScreen position: ({x}, {y})\nZoom: {z:.0%}',
+    '已修改，点击“确定”应用到该段':
+        'Modified — click OK to apply to this segment',
+    '未修改': 'Not modified',
+    '坐标必须是数字': 'Coordinates must be numbers',
+    '选区无效': 'Invalid selection',
+    '请先在图像上框选一个区域': 'Select an area on the image first',
+    '图像已全部透明，无法保存；请撤销或重置':
+        'The image is fully transparent; undo or reset before saving',
+    '该段没有可编辑的位图': 'This segment has no editable bitmap',
+    '已应用图像编辑：{count} 段':
+        'Image edits applied: {count} segment(s)',
+    '恢复原始图像': 'Restore original image',
+    '已恢复段 #{index:04d} 的原始图像':
+        'Restored original image for segment #{index:04d}',
+    '编辑图像提示': 'Image editing',
+    '提示': 'Notice',
+    '请先选择一个字幕段': 'Select a subtitle segment first',
+    '编辑后会重新量化颜色，通常只有很小误差。':
+        'Editing re-quantizes colors; the error is normally very small.',
+    '请只选择一段进行图像编辑':
+        'Select only one segment for image editing',
+    '共 {total} 段   保留 {kept} 段   已删除 {removed} 段   已编辑 {edited} 段':
+        'Total {total}   kept {kept}   removed {removed}   edited {edited}',
 }
 
 HELP_ZH = r"""字幕转 SUP 工具 使用说明
@@ -258,6 +301,9 @@ HELP_ZH = r"""字幕转 SUP 工具 使用说明
     就在这类位置。
   * 选中一段或多段（Ctrl/Shift 多选），点「删除所选」（或按空格/Delete/双击）。
     删除只是标记，不改原文件；可随时「恢复所选」「撤销」或「全部恢复」。
+  * 图像编辑：选中一段，点「编辑图像…」。拖动框选要保留的正文，点「裁剪到选区」；
+    也可框选水印/署名后「擦除选区」使其透明。编辑保持字幕原屏幕位置，导出时生效；
+    点「重置为原始图像」可取消该段编辑。
 
 三、导出 SUP
   1. 点「导出为 SUP…」，确认输出文件名。  2. 画布尺寸：.idx 文件会自动使用其标注的尺寸；单独 .sub 需自行确认。
@@ -267,7 +313,7 @@ HELP_ZH = r"""字幕转 SUP 工具 使用说明
 
 四、快捷键
   Ctrl+O 打开    Ctrl+E 导出    Ctrl+Z 撤销    Ctrl+G 跳转时间
-  Space 删除/恢复当前段    PgUp/PgDn 上下翻 10 段
+  Space 删除/恢复当前段    E 编辑图像    PgUp/PgDn 上下翻 10 段
 
 五、关于“无损”
   * 位图：按原 2-bit 调色板索引 1:1 重编码为 PGS RLE，不重新渲染、不缩放。
@@ -340,6 +386,11 @@ HELP_EN = r"""Sub2Sup — Help
     (or press Space / Delete / double-click). Removal is only a mark; the
     source file is never modified. Use "Restore selected", "Undo" or
     "Restore all" at any time.
+  * Image editing: select a segment and click "Edit image…". Drag a box
+    around the body text you want to keep, then click "Crop to selection".
+    You can also select a watermark/credit and click "Erase selection" to
+    make it transparent. The on-screen position is preserved; edits are
+    applied on export. "Reset to original" cancels the edit for that segment.
 
 3. Export SUP
   1. Click "Export to SUP…" and confirm the output file name.
@@ -352,7 +403,7 @@ HELP_EN = r"""Sub2Sup — Help
 
 4. Shortcuts
   Ctrl+O open    Ctrl+E export    Ctrl+Z undo    Ctrl+G jump to time
-  Space remove/restore current segment    PgUp/PgDn move 10 segments
+  Space remove/restore current segment    E edit image    PgUp/PgDn move 10 segments
 
 5. What "lossless" means
   * Bitmap: the original 2-bit palette indices are re-encoded 1:1 into PGS RLE
